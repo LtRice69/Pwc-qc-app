@@ -127,7 +127,7 @@
   }
   function offOn(date, who) {
     var off = (S.range && S.range.off) || [];
-    return off.some(function (o) { return o && String(o.date || '').slice(0, 10) === date && (o.worker === who || o.name === who); });
+    return off.filter(function (o) { return o && String(o.date || '').slice(0, 10) === date && (o.worker === who || o.worker === '*') && o.reason !== 'Half day'; })[0] || null;
   }
   function patchItem(id, ch) {
     ((S.range && S.range.items) || []).forEach(function (x) { if (x.id === id) Object.keys(ch).forEach(function (k) { x[k] = ch[k]; }); });
@@ -167,7 +167,8 @@
     var list = itemsOn(S.day, S.me), h = '';
     var dl = (S.dl || []).filter(function (d) { return String(d.date || '').slice(0, 10) === S.day && !d.shipped; });
     if (dl.length) h += '<button type="button" class="banner" id="bDl" style="text-align:left;width:100%"><span class="bi">' + ICON.truck + '</span><span><b>' + dl.length + ' deliver' + (dl.length > 1 ? 'ies' : 'y') + ' this day</b><br>' + esc(dl.map(function (d) { return d.job; }).join(', ')) + '</span></button>';
-    if (offOn(S.day, S.me)) h += '<div class="card empty">You are off this day.</div>';
+    h += noteBox(S.day);
+    if (offOn(S.day, S.me)) h += '<div class="card empty">You are off this day (' + esc(offOn(S.day, S.me).reason) + ').</div>';
     var open = list.filter(function (x) { return x.status !== 'Done' && x.status !== 'Cxl'; });
     var now = open.filter(function (x) { return x.status === 'Active'; })[0] || open[0];
     if (now) {
@@ -184,11 +185,12 @@
     rest.forEach(function (x) { h += taskRow(x); });
     return h;
   }
-  function taskRow(x, showWho) {
+  function taskRow(x, showWho, order) {
     var dn = x.status === 'Done';
     return '<div class="card task' + (dn ? ' done' : '') + '"><span class="bar" style="background:' + esc(jobColor(x.job)) + '"></span>' +
       '<button type="button" class="mid" data-open="' + esc(x.id) + '"><span class="tt">' + esc(x.task || 'Task') + '</span><span class="tj">' + esc(jobName(x.job)) + (showWho ? ' · ' + esc(x.worker) : '') + ' · ' + esc(x.hrs || 0) + ' h</span>' +
       (dn ? '' : '<span>' + pill(x.status) + '</span>') + '</button>' +
+      (order && !dn ? '<span style="display:flex;flex-direction:column;gap:4px"><button type="button" class="btn" style="min-height:36px;padding:0 10px" data-up="' + esc(x.id) + '" aria-label="Move up: ' + esc(x.task) + '">▲</button><button type="button" class="btn" style="min-height:36px;padding:0 10px" data-down="' + esc(x.id) + '" aria-label="Move down: ' + esc(x.task) + '">▼</button></span>' : '') +
       '<button type="button" class="chk" ' + (dn ? 'data-undo' : 'data-done') + '="' + esc(x.id) + '" aria-label="' + (dn ? 'Undo done: ' : 'Mark done: ') + esc(x.task) + '">' + ICON.check + '</button></div>';
   }
   function skel() { return '<div class="skel"></div><div class="skel"></div><div class="skel"></div>'; }
@@ -298,15 +300,20 @@
     else h += schedMonth();
     return h;
   }
+  function noteBox(date) {
+    var n = S.range && S.range.notes && S.range.notes[date];
+    return n ? '<button type="button" class="banner" data-note="' + date + '" style="text-align:left;width:100%"><span><b>Day note</b><br>' + esc(n) + '</span></button>' : '';
+  }
   function schedDay() {
-    var h = '', any = false;
+    var d = S.schedDay, h = noteBox(d) + '<div class="row2"><button type="button" class="btn pri" data-add="">+ Add task</button><button type="button" class="btn" data-note="' + d + '">Day note</button></div>';
     workers().forEach(function (w) {
-      var l = itemsOn(S.schedDay, w); if (!l.length && !offOn(S.schedDay, w)) return; any = true;
+      var l = itemsOn(d, w), off = offOn(d, w);
       h += '<div class="sec"><span>' + esc(w.toUpperCase()) + '</span><span>' + l.reduce(function (s, x) { return s + (+x.hrs || 0); }, 0) + ' h</span></div>';
-      if (offOn(S.schedDay, w)) h += '<div class="card empty">Off</div>';
-      l.forEach(function (x) { h += taskRow(x); });
+      if (off) h += '<div class="card empty">' + esc(off.reason || 'Off') + '</div>';
+      l.forEach(function (x) { h += taskRow(x, false, true); });
+      h += '<div class="row2"><button type="button" class="btn" data-add="' + esc(w) + '">+ Task for ' + esc(w.split(' ')[0]) + '</button><button type="button" class="btn" data-off="' + esc(w) + '">' + (off ? 'Off: change' : 'Day off') + '</button></div>';
     });
-    return any ? h : '<div class="card empty">Nothing scheduled this day.</div>';
+    return h;
   }
   function schedWeek() {
     var mo = monday(S.schedDay), t = today(), days = [0, 1, 2, 3, 4, 5].map(function (i) { return addDays(mo, i); });
@@ -343,6 +350,102 @@
     S.range = null; draw(); refresh();
   }
 
+  /* ---------- Lead: add task, reorder, delete, day off, day note ---------- */
+  function jobsList() { return ((S.range && S.range.jobs) || (S.boot && S.boot.jobs) || []).filter(function (j) { return j && j.id && !j.done && !j.archived; }); }
+  function opts(list, sel) { return list.map(function (o) { var v = typeof o === 'string' ? o : o.v, t = typeof o === 'string' ? o : o.t; return '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join(''); }
+  function addTaskSheet(worker, date) {
+    needLead(function () {
+      var tasks = ((S.boot && S.boot.tasks) || []).map(String);
+      openSheet('<div class="grab"></div><h2>Add task</h2>' +
+        '<label class="k" for="aW">PERSON</label><select id="aW">' + opts(workers(), worker || S.me) + '</select>' +
+        '<label class="k" for="aD">DAY</label><input type="date" id="aD" value="' + esc(date) + '">' +
+        '<label class="k" for="aJ">JOB</label><select id="aJ"><option value="">Pick a job…</option>' + opts(jobsList().map(function (j) { return { v: j.id, t: j.short || j.name }; })) + '</select>' +
+        '<label class="k" for="aT">TASK</label><input id="aT" list="aTl" autocomplete="off" placeholder="Pick or type"><datalist id="aTl">' + opts(tasks) + '</datalist>' +
+        '<label class="k" id="lAH">HOURS</label><div class="step" role="group" aria-labelledby="lAH"><button type="button" class="btn" id="ahm" aria-label="Less">−</button><div class="v"><b id="ahv">4</b><small>hours</small></div><button type="button" class="btn" id="ahp" aria-label="More">+</button></div>' +
+        '<label class="k" for="aN">NOTE</label><textarea id="aN"></textarea>' +
+        '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="aTop" style="width:24px;min-height:24px"> Put it first in their day</label>' +
+        '<div class="err" id="ae" role="alert"></div><button type="button" class="btn pri" id="aGo">Add task</button><button type="button" class="btn" id="bX">Cancel</button>');
+      var hrs = 4;
+      $('#ahm').onclick = function () { hrs = Math.max(0.5, hrs - 0.5); $('#ahv').textContent = hrs; };
+      $('#ahp').onclick = function () { hrs = Math.min(24, hrs + 0.5); $('#ahv').textContent = hrs; };
+      $('#bX').onclick = closeSheet;
+      $('#aGo').onclick = function () {
+        var a = { date: $('#aD').value, worker: $('#aW').value, job: $('#aJ').value, task: $('#aT').value.trim(), hrs: hrs, act: '', status: 'To Do', note: $('#aN').value.trim(), top: $('#aTop').checked };
+        if (!a.job) { $('#ae').textContent = 'Pick a job.'; return; }
+        if (!a.task) { $('#ae').textContent = 'Pick or type a task.'; return; }
+        if (!a.date) { $('#ae').textContent = 'Pick a day.'; return; }
+        closeSheet();
+        var tmp = { id: 'new-' + Date.now(), date: a.date, worker: a.worker, job: a.job, task: a.task, hrs: a.hrs, act: '', status: 'To Do', note: a.note, rank: a.top ? -1 : 999 };
+        if (S.range && S.range.items) S.range.items.push(tmp);
+        draw();
+        call('saveAssignment', [a]).then(function (r) { toast('Task added' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
+          .catch(function (e) { S.range.items = S.range.items.filter(function (x) { return x !== tmp; }); draw(); toast(e.message); });
+      };
+    });
+  }
+  function moveRank(id, dir) {
+    var x = findItem(id); if (!x) return;
+    needLead(function () {
+      var l = itemsOn(dayISO(x), x.worker).filter(function (y) { return y.status !== 'Done'; }), i = l.indexOf(x), j = i + dir;
+      if (i < 0 || j < 0 || j >= l.length) return;
+      l.splice(i, 1); l.splice(j, 0, x);
+      l.forEach(function (y, k) { y.rank = k + 1; });
+      draw();
+      call('reorder', [l.map(function (y) { return y.id; })]).catch(function (e) { toast(e.message); refresh(true); });
+    });
+  }
+  function deleteTask(x) {
+    needLead(function () {
+      openSheet('<div class="grab"></div><h2>Delete this task?</h2><div class="sub">' + esc(x.task) + ' · ' + esc(jobName(x.job)) + ' · ' + esc(x.worker) + ' · ' + esc(nice(dayISO(x))) + '</div>' +
+        '<button type="button" class="btn bad pri" id="dGo" style="background:var(--red);color:#2a0d0a">Delete task</button><button type="button" class="btn" id="bX">Keep it</button>');
+      $('#bX').onclick = closeSheet;
+      $('#dGo').onclick = function () {
+        closeSheet(); var keep = S.range.items.slice();
+        S.range.items = S.range.items.filter(function (y) { return y !== x; }); draw();
+        call('deleteAssignment', [x.id]).then(function (r) {
+          toast('Task deleted' + (r && r.queued ? ' (will send when online)' : ''), r && r.queued ? null : function () {
+            var a = { date: dayISO(x), worker: x.worker, job: x.job, task: x.task, hrs: x.hrs, act: x.act, status: x.status, note: x.note };
+            call('saveAssignment', [a]).then(function () { refresh(true); }).catch(function (e) { toast(e.message); });
+          });
+        }).catch(function (e) { S.range.items = keep; draw(); toast(e.message); });
+      };
+    });
+  }
+  var OFF_WHY = ['PTO', 'Sick', 'Holiday', 'Half day', 'Training'];
+  function offSheet(worker, date) {
+    needLead(function () {
+      var cur = offOn(date, worker);
+      openSheet('<div class="grab"></div><h2>Day off</h2>' +
+        '<label class="k" for="oW">PERSON</label><select id="oW">' + opts(workers(), worker) + '</select>' +
+        '<div class="row2"><div><label class="k" for="oF">FROM</label><input type="date" id="oF" value="' + esc(date) + '"></div><div><label class="k" for="oT">TO</label><input type="date" id="oT" value="' + esc(date) + '"></div></div>' +
+        '<label class="k">REASON</label><div class="grid2">' + OFF_WHY.map(function (r) { return '<button type="button" class="btn' + (cur && cur.reason === r ? ' pri' : '') + '" data-why="' + r + '">' + r + '</button>'; }).join('') +
+        '<button type="button" class="btn line" data-why="">Clear (working)</button></div>' +
+        '<div class="hint">Their unfinished tasks stay where they are. Move them from the task if needed.</div><button type="button" class="btn" id="bX">Cancel</button>');
+      $('#bX').onclick = closeSheet;
+      $$('[data-why]', $('#sheet')).forEach(function (b) {
+        b.onclick = function () {
+          var w = $('#oW').value, f = $('#oF').value, t = $('#oT').value || f, why = b.getAttribute('data-why');
+          if (t < f) t = f;
+          closeSheet();
+          call('setOff', [w, f, t, why]).then(function (r) { toast((why ? w + ': ' + why : w + ' is working') + (r && r.queued ? ' (will send when online)' : '')); refresh(true); }).catch(function (e) { toast(e.message); });
+        };
+      });
+    });
+  }
+  function noteSheet(date) {
+    needLead(function () {
+      var cur = (S.range && S.range.notes && S.range.notes[date]) || '';
+      openSheet('<div class="grab"></div><h2>Day note</h2><div class="sub">' + esc(nice(date)) + ' · everyone sees it</div><textarea id="nT">' + esc(cur) + '</textarea>' +
+        '<button type="button" class="btn pri" id="nGo">Save note</button><button type="button" class="btn" id="bX">Cancel</button>');
+      $('#bX').onclick = closeSheet;
+      $('#nGo').onclick = function () {
+        var n = $('#nT').value.trim(); closeSheet();
+        if (S.range) { S.range.notes = S.range.notes || {}; S.range.notes[date] = n; } draw();
+        call('setDayNote', [date, n]).then(function (r) { toast('Note saved' + (r && r.queued ? ' (will send when online)' : '')); }).catch(function (e) { toast(e.message); refresh(true); });
+      };
+    });
+  }
+
   /* lead edit: move / note / hours */
   function editSheet(id) {
     var x = findItem(id); if (!x) return;
@@ -354,7 +457,8 @@
       '<input type="date" id="eD" value="' + esc(dayISO(x)) + '" aria-label="Move to date">' +
       '<label class="k" for="eN">NOTE</label><textarea id="eN">' + esc(x.note || '') + '</textarea>' +
       '<label class="k" for="eH">PLANNED HOURS</label><input id="eH" type="number" inputmode="decimal" step="0.5" min="0" value="' + esc(x.hrs || 0) + '">' +
-      '<button type="button" class="btn pri" id="eSave">Save (Lead)</button><button type="button" class="btn" id="bX">Close</button>');
+      '<button type="button" class="btn pri" id="eSave">Save (Lead)</button><button type="button" class="btn line" id="eDel" style="color:var(--red);border-color:#6b2a24">Delete task</button><button type="button" class="btn" id="bX">Close</button>');
+    $('#eDel').onclick = function () { closeSheet(); deleteTask(x); };
     $('#bX').onclick = closeSheet;
     $('#eDone').onclick = function () { closeSheet(); doneSheet(id); };
     $('#eHold').onclick = function () { closeSheet(); holdSheet(id); };
@@ -375,12 +479,19 @@
   }
 
   /* ---------- Deliveries ---------- */
+  function dlvTime(d) { return d.time || (d.driver && d.driver.time) || ''; }
+  function dlvList() {
+    var t = today();
+    return (S.dl || []).filter(function (d) { return String(d.date || '').slice(0, 10) >= addDays(t, -1); })
+      .sort(function (a, b) { return (String(a.date).slice(0, 10) + mins(dlvTime(a))).localeCompare(String(b.date).slice(0, 10) + mins(dlvTime(b))); });
+  }
+  function mins(t) { var m = /(\d+):(\d+)\s*(AM|PM)?/i.exec(t || ''); if (!m) return '9999'; var h = +m[1] % 12 + (/pm/i.test(m[3] || '') ? 12 : 0); return String(h * 60 + +m[2]).padStart(4, '0'); }
+  function dlvName(d) { return d.odoo || jobName(d.job) || 'Delivery'; }
   function viewDeliv() {
     if (!S.dl) return skel();
-    var t = today(), list = S.dl.filter(function (d) { return String(d.date || '').slice(0, 10) >= addDays(t, -1); })
-      .sort(function (a, b) { return (String(a.date) + (a.time || '')).localeCompare(String(b.date) + (b.time || '')); });
-    if (!list.length) return '<div class="card empty">No deliveries coming up.</div>';
-    var h = '', last = '';
+    var t = today(), list = dlvList();
+    var h = '<button type="button" class="btn pri" id="bAddDl">+ Add delivery</button>', last = '';
+    if (!list.length) return h + '<div class="card empty">No deliveries coming up.</div>';
     list.forEach(function (d, i) {
       var day = String(d.date).slice(0, 10);
       if (day !== last) { last = day; h += '<div class="sec"><span>' + esc(day === t ? 'TODAY' : nice(day).toUpperCase()) + '</span><span></span></div>'; }
@@ -396,23 +507,22 @@
     var loadedOk = !load || (load.loaded && load.loaded[0] >= load.loaded[1]);
     function bar(lbl, v, col) { var p = v ? Math.round(100 * v[0] / Math.max(1, v[1])) : 0; return '<div><div class="sl"><span>' + lbl + '</span><span>' + (v ? v[0] + '/' + v[1] : '—') + '</span></div><div class="tr"><i style="width:' + p + '%;background:' + col + '"></i></div></div>'; }
     var h = '<article class="card dlv' + (d.shipped ? ' shipped' : '') + '"><div class="when"><b>' + esc(DOW[dd.getDay()].toUpperCase()) + '</b><span>' + esc(time || (dd.getMonth() + 1) + '/' + dd.getDate()) + '</span></div><div class="body">' +
-      '<div><div class="nm">' + esc(d.job || d.odoo || 'Delivery') + '</div><div class="meta">' + esc([d.type, d.site, drv ? 'Driver: ' + drv.name : ''].filter(Boolean).join(' · ')) + '</div>' +
+      '<div><div class="nm">' + esc(dlvName(d)) + '</div><div class="meta">' + esc([d.type, d.site, drv ? 'Driver: ' + drv.name : ''].filter(Boolean).join(' · ')) + '</div>' +
       (d.address ? '<div class="meta">' + esc(d.address) + '</div>' : '') + (d.note ? '<div class="meta">' + esc(d.note) + '</div>' : '') + '</div>' +
       (d.shipped ? '<span>' + '<span class="pill p-done">Delivered</span></span>' :
         '<div class="steps">' + bar('CHECK LIST', nFiles ? [1, 1] : [0, 1], 'var(--grn)') + bar('QC', load && load.qc, 'var(--amb)') + bar('LOADED', load && load.loaded, 'var(--blu)') + '</div>') +
       '<div class="acts">' +
       (d.address ? '<a class="btn" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.address) + '" target="_blank" rel="noopener">' + ICON.map + ' Map</a>' : '') +
       (d.phone ? '<a class="btn" href="tel:' + esc(String(d.phone).replace(/[^\d+]/g, '')) + '">' + ICON.phone + ' Call</a>' : '') +
-      (files.length ? '<a class="btn" href="' + esc(files[0].url) + '" target="_blank" rel="noopener">' + ICON.file + ' List</a>' : '') + '</div>' +
+      (files.length ? '<a class="btn" href="' + esc(files[0].url) + '" target="_blank" rel="noopener">' + ICON.file + ' List</a>' : '') +
+      (d.manual && !d.shipped ? '<button type="button" class="btn" data-rmdl="' + i + '" aria-label="Remove this delivery">Remove</button>' : '') + '</div>' +
       (d.shipped ? '' : '<button type="button" class="btn ok" data-ship="' + i + '"' + (loadedOk ? '' : ' disabled') + '>' + ICON.check + (loadedOk ? ' Delivered' : ' Load the truck first') + '</button>') +
       '</div></article>';
     return h;
   }
   function delivered(idx) {
-    var t = today(), list = S.dl.filter(function (d) { return String(d.date || '').slice(0, 10) >= addDays(t, -1); })
-      .sort(function (a, b) { return (String(a.date) + (a.time || '')).localeCompare(String(b.date) + (b.time || '')); });
-    var d = list[idx]; if (!d) return;
-    openSheet('<div class="grab"></div><h2>Mark delivered?</h2><div class="sub">' + esc(d.job || d.odoo) + ' · ' + esc(nice(String(d.date).slice(0, 10))) + '</div><button type="button" class="btn ok pri" id="bOk">' + ICON.check + ' Yes, delivered</button><button type="button" class="btn" id="bX">Cancel</button>');
+    var d = dlvList()[idx]; if (!d) return;
+    openSheet('<div class="grab"></div><h2>Mark delivered?</h2><div class="sub">' + esc(dlvName(d)) + ' · ' + esc(nice(String(d.date).slice(0, 10))) + '</div><button type="button" class="btn ok pri" id="bOk">' + ICON.check + ' Yes, delivered</button><button type="button" class="btn" id="bX">Cancel</button>');
     $('#bX').onclick = closeSheet;
     $('#bOk').onclick = function () {
       closeSheet();
@@ -424,6 +534,49 @@
       }).then(function (r) { d.shipped = true; draw(); toast('Delivered' + (r && r.queued ? ' (will send when online)' : '')); })
         .catch(function (e) { toast(e.message); });
     };
+  }
+
+  function addDlvSheet() {
+    needLead(function () {
+      var times = []; for (var m = 5 * 60; m <= 18 * 60; m += 15) { var hh = Math.floor(m / 60), mm = m % 60; times.push((hh % 12 || 12) + ':' + pad(mm) + (hh < 12 ? ' AM' : ' PM')); }
+      openSheet('<div class="grab"></div><h2>Add delivery</h2>' +
+        '<label class="k" for="vJ">JOB</label><input id="vJ" list="vJl" autocomplete="off" placeholder="Pick or type the job"><datalist id="vJl">' + opts(jobsList().map(function (j) { return j.name; })) + '</datalist>' +
+        '<div class="row2"><div><label class="k" for="vD">DATE</label><input type="date" id="vD" value="' + esc(today()) + '"></div><div><label class="k" for="vT">TIME</label><select id="vT"><option value="">No time</option>' + opts(times, '7:30 AM') + '</select></div></div>' +
+        '<label class="k" for="vR">DRIVER</label><select id="vR"><option value="">No driver yet</option>' + opts(workers()) + '</select>' +
+        '<label class="k" for="vH">DRIVER HOURS</label><input id="vH" type="number" inputmode="decimal" step="0.5" min="0" value="4">' +
+        '<label class="k" for="vN">NOTE</label><textarea id="vN"></textarea>' +
+        '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="vP" style="width:24px;min-height:24px"> This is a pick up (we collect it)</label>' +
+        '<div class="hint">Site, address and phone come from the Shipping Check List on the PC.</div>' +
+        '<div class="err" id="ve" role="alert"></div><button type="button" class="btn pri" id="vGo">Add delivery</button><button type="button" class="btn" id="bX">Cancel</button>');
+      $('#bX').onclick = closeSheet;
+      $('#vGo').onclick = function () {
+        var f = { name: $('#vJ').value.trim(), date: $('#vD').value, note: $('#vN').value.trim(), pickup: $('#vP').checked }, drv = $('#vR').value, tm = $('#vT').value, hrs = +$('#vH').value || 4;
+        if (!f.name) { $('#ve').textContent = 'Pick or type the job.'; return; }
+        if (!f.date) { $('#ve').textContent = 'Pick a date.'; return; }
+        closeSheet();
+        var tmp = { odoo: f.name, type: f.pickup ? 'Pick up' : 'Ship date', date: f.date, time: tm, manual: true, note: f.note, driver: drv ? { name: drv, time: tm, hrs: hrs } : null, files: 0 };
+        S.dl = (S.dl || []).concat([tmp]); draw();
+        call('addManual', [f]).then(function (r) {
+          return drv ? call('setDriver', [f.name, f.date, drv, tm, hrs, f.pickup]) : r;
+        }).then(function (r) { toast('Delivery added' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
+          .catch(function (e) { S.dl = S.dl.filter(function (x) { return x !== tmp; }); draw(); toast(e.message); });
+      };
+    });
+  }
+  function removeDlv(idx) {
+    var d = dlvList()[idx]; if (!d || !d.manual) return;
+    needLead(function () {
+      openSheet('<div class="grab"></div><h2>Remove this delivery?</h2><div class="sub">' + esc(dlvName(d)) + ' · ' + esc(nice(String(d.date).slice(0, 10))) + '. Its driver card is removed too.</div>' +
+        '<button type="button" class="btn pri" id="rGo" style="background:var(--red);color:#2a0d0a">Remove delivery</button><button type="button" class="btn" id="bX">Keep it</button>');
+      $('#bX').onclick = closeSheet;
+      $('#rGo').onclick = function () {
+        closeSheet(); var keep = S.dl.slice(); S.dl = S.dl.filter(function (x) { return x !== d; }); draw();
+        (d.driver && d.driver.name ? call('setDriver', [d.odoo, String(d.date).slice(0, 10), '', '', 0, false]) : Promise.resolve())
+          .then(function () { return call('deleteManual', [d.id]); })
+          .then(function (r) { toast('Delivery removed' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
+          .catch(function (e) { S.dl = keep; draw(); toast(e.message); });
+      };
+    });
   }
 
   /* ---------- PWC (step 2 placeholder) ---------- */
@@ -471,6 +624,13 @@
     else if ((a = b.getAttribute('data-goday')) != null) { S.schedDay = a; S.schedMode = 'day'; S.range = null; draw(); refresh(); }
     else if ((a = b.getAttribute('data-ship')) != null) delivered(+a);
     else if ((a = b.getAttribute('data-go')) != null) setTab(a);
+    else if ((a = b.getAttribute('data-add')) != null) addTaskSheet(a, S.tab === 'sched' ? S.schedDay : S.day);
+    else if ((a = b.getAttribute('data-up')) != null) moveRank(a, -1);
+    else if ((a = b.getAttribute('data-down')) != null) moveRank(a, 1);
+    else if ((a = b.getAttribute('data-off')) != null) offSheet(a, S.schedDay);
+    else if ((a = b.getAttribute('data-note')) != null) noteSheet(a);
+    else if ((a = b.getAttribute('data-rmdl')) != null) removeDlv(+a);
+    else if (b.id === 'bAddDl') addDlvSheet();
     else if (b.hasAttribute('data-qc')) location.href = 'qc.html';
     else if (b.id === 'bPick') pickPerson();
     else if (b.id === 'bDl') setTab('deliv');

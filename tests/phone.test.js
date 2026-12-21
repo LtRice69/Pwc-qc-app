@@ -99,6 +99,37 @@ const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0
     await p.click('#eSave');
     await p.waitForTimeout(400);
     ok(M.calls.some(c => c.fn === 'moveAssignment' && c.args[0] === 't4' && c.args[2] === 'Jordan'), T + 'Lead move sends moveAssignment');
+    // Lead: add task, reorder, delete, day off, day note (still signed in with the Lead PIN)
+    await p.click('[data-m="day"]');
+    await p.waitForSelector('[data-add=""]');
+    await p.click('[data-add="Alex"]');
+    await p.selectOption('#aJ', 'J2');
+    await p.fill('#aT', 'Sand doors');
+    await p.click('#ahp');
+    await p.screenshot({ path: `${OUT}/${dev.n}-4b-add-task.png` });
+    await p.click('#aGo');
+    await p.waitForSelector('text=Sand doors');
+    await p.waitForTimeout(500);
+    const added = M.items.find(i => i.task === 'Sand doors');
+    ok(added && added.worker === 'Alex' && added.hrs === 4.5 && added.job === 'J2', T + 'Add task saves person, job, task and hours');
+    await p.click(`[data-up="${added.id}"]`);
+    await p.waitForTimeout(400);
+    let rc = M.calls.filter(c => c.fn === 'reorder').pop();
+    ok(rc && rc.args[0].indexOf(added.id) < rc.args[0].length - 1, T + 'Move up sends the new order');
+    await p.click(`[data-open="${added.id}"]`);
+    await p.click('#eDel');
+    await p.click('#dGo');
+    await p.waitForTimeout(400);
+    ok(!M.items.some(i => i.task === 'Sand doors'), T + 'Delete task removes it');
+    await p.click('[data-off="Jordan"]');
+    await p.click('[data-why="Sick"]');
+    await p.waitForSelector('.card.empty >> text=Sick');
+    ok(M.off.some(o => o.worker === 'Jordan' && o.reason === 'Sick'), T + 'Day off saves the reason');
+    await p.click(`[data-note="${today}"] >> nth=0`);
+    await p.fill('#nT', 'Truck leaves at 7');
+    await p.click('#nGo');
+    await p.waitForSelector('.banner >> text=Truck leaves at 7');
+    ok(M.notes[today] === 'Truck leaves at 7', T + 'Day note saved and shown');
     await p.click('[data-m="month"]');
     await p.waitForSelector('.mon button');
     await p.screenshot({ path: `${OUT}/${dev.n}-5-month.png` });
@@ -117,6 +148,21 @@ const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0
     await p.click('#bOk');
     await p.waitForSelector('.dlv.shipped');
     ok(M.calls.some(c => c.fn === 'setStatus' && c.args[0] === 'dv1' && c.args[1] === 'Done'), T + 'Delivered ticks the driver card Done');
+
+    // Add a delivery with a driver, then remove it
+    await p.click('#bAddDl');
+    await p.fill('#vJ', 'Sample Gym');
+    await p.selectOption('#vR', 'Casey');
+    await p.screenshot({ path: `${OUT}/${dev.n}-6b-add-delivery.png` });
+    await p.click('#vGo');
+    await p.waitForSelector('.dlv >> text=Sample Gym');
+    await p.waitForTimeout(500);
+    const nd = M.dl.find(d => d.odoo === 'Sample Gym');
+    ok(nd && nd.driver && nd.driver.name === 'Casey' && nd.driver.time === '7:30 AM', T + 'Add delivery saves date, driver and time');
+    await p.click('.dlv:has-text("Sample Gym") [data-rmdl]');
+    await p.click('#rGo');
+    await p.waitForTimeout(500);
+    ok(!M.dl.some(d => d.odoo === 'Sample Gym'), T + 'Remove delivery deletes it');
 
     // Offline: change saved, sent later
     offline = true;
