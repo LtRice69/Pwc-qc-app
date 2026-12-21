@@ -121,6 +121,13 @@ table.t th{color:var(--mute);font-weight:500;font-size:12px}
 .shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;background:#e9e9e9;cursor:pointer;flex:none}
 .shutter:active{background:#bbb}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* PWC Shop look (dark shop panel, same colors as the rest of the app) */
+:root,:root[data-theme="light"],:root[data-theme="dark"]{
+  --bg:#14110e; --panel:#211c17; --ink:#f5efe6; --mute:#b5a99a; --line:#40372e; --soft:#2d261f;
+  --accent:#f0a23b; --accent-ink:#1a1208; --accent-soft:#3a2a14;
+  --ok:#3fbf7f; --ok-soft:#194b37; --bad:#ef5b4c; --bad-soft:#542822; --warn:#ffc36b; --warn-soft:#553716; --info:#5aa9e6; --info-soft:#193c57;
+  --sans:Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif; --r:14px; color-scheme:dark }
+h1,h2,.brand{font-family:"Space Grotesk",Inter,sans-serif}
 </style>
 
 <div class="wrap">

@@ -31,7 +31,7 @@ const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0
     await p.route('https://api.github.com/**', rt => rt.abort());
     const T = dev.n + ': ';
     const LINK = 'https://script.google.com/macros/s/TEST/exec';
-    if (dev.n === 'android') await ctx.addInitScript(l => localStorage.setItem('pwc_api', l), LINK);
+    if (dev.n === 'android') { await ctx.addInitScript(l => localStorage.setItem('pwc_api', l), LINK); M.noSync = true; }
     await p.goto('http://localhost:8475/index.html');
     if (dev.n === 'iphone') {
       await p.waitForSelector('#sUrl');
@@ -152,17 +152,27 @@ const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0
     // Add a delivery with a driver, then remove it
     await p.click('#bAddDl');
     await p.fill('#vJ', 'Sample Gym');
+    await p.fill('#vA', '200 Oak Ave, Anytown');
+    await p.fill('#vF', '555-555-0199');
     await p.selectOption('#vR', 'Casey');
     await p.screenshot({ path: `${OUT}/${dev.n}-6b-add-delivery.png` });
     await p.click('#vGo');
     await p.waitForSelector('.dlv >> text=Sample Gym');
     await p.waitForTimeout(500);
     const nd = M.dl.find(d => d.odoo === 'Sample Gym');
-    ok(nd && nd.driver && nd.driver.name === 'Casey' && nd.driver.time === '7:30 AM', T + 'Add delivery saves date, driver and time');
+    ok(nd && nd.driver && nd.driver.name === 'Casey' && nd.driver.time === '7:30 AM' && nd.address === '200 Oak Ave, Anytown' && nd.phone === '555-555-0199', T + 'Add delivery saves date, time, address, phone and driver');
     await p.click('.dlv:has-text("Sample Gym") [data-rmdl]');
     await p.click('#rGo');
     await p.waitForTimeout(500);
     ok(!M.dl.some(d => d.odoo === 'Sample Gym'), T + 'Remove delivery deletes it');
+
+    // QC / Loaded bars from the PC, Delivered locked until loaded
+    const sch = p.locator('.dlv:has-text("Sample School")');
+    ok((await sch.textContent()).includes('1/3') && await sch.locator('[data-ship]').isDisabled(), T + 'Delivered locked until the truck is loaded (1/3)');
+    // one schedule call per refresh
+    const n0 = M.calls.length; await p.evaluate(() => window.dispatchEvent(new Event('online'))); await p.waitForTimeout(600);
+    const fresh = M.calls.slice(n0).map(c => c.fn);
+    if (M.noSync) ok(fresh.join(',') === 'getRange,getDeliveries', T + 'works with the older schedule too (' + fresh.join(',') + ')'); else ok(fresh.length === 1 && fresh[0] === 'phoneSync', T + 'refresh is one schedule call (' + fresh.join(',') + ')');
 
     // Offline: change saved, sent later
     offline = true;
