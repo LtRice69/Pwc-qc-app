@@ -1,3 +1,14 @@
+# PWC Shop - Android app (APK) + iPhone web app
+
+One app for the shop: **Today** (my work, Done / Hold), **Schedule** (day / week / month, Lead moves and edits),
+**Deliveries** (map, call, check list, Delivered) and **PWC** (QC form, truck loading).
+It talks to the Shop Schedule Google Script. Nothing private is in this repo: the schedule link, QC link, key word and Lead PIN are typed on each device.
+
+- `www/index.html`, `app.js`, `app.css` = the shop app. `www/qc.html` = the QC form (was the whole tablet app).
+- Tablets that have PWC QC update into this app and keep their QC link, key word and waiting reports.
+- iPhone: open the Pages link in Safari > Share > Add to Home Screen. One-time setup: Settings > Pages > Source: GitHub Actions.
+- Tests: `node tests/phone.test.js` (phone-size browser test with a fake schedule). The "Android emulator test" Action runs the APK on an emulator and saves screenshots.
+
 # PWC QC - Android app (APK)
 
 The same QC screens as the web link, packed as an Android app with Capacitor.

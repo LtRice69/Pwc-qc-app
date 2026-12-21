@@ -1,0 +1,528 @@
+/* PWC Shop phone app (step 1: production schedule).
+   Plain JS, no build step. Talks to the Shop Schedule Google Script with
+   POST text/plain {phone:1, pin, fn, args} -> {ok, data} | {ok:false, error}. */
+(function () {
+  'use strict';
+  var BUILD = window.PWC_QC_BUILD || {};
+  var APP_VER = BUILD.version || '1.0.0';
+  var IN_APK = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  /* The schedule link is typed on each device (not kept in this public repo). */
+  var API = localStorage.getItem('pwc_api') || '';
+  var REFRESH_MS = 120000;
+  var HOLDS = ['H-Matl', 'H-Hdwr', 'H-Dwgs', 'H-Dims', 'H-Finish'];
+  var HOLD_TXT = { 'H-Matl': 'Material', 'H-Hdwr': 'Hardware', 'H-Dwgs': 'Drawings', 'H-Dims': 'Dimensions', 'H-Finish': 'Finish' };
+
+  var S = {
+    tab: 'today', me: localStorage.getItem('pwc_me') || '', pin: localStorage.getItem('pwc_pin') || '',
+    role: 'View', boot: null, day: '', range: null, dl: null, schedMode: 'day', schedDay: '', month: '',
+    online: navigator.onLine, outbox: load('pwc_outbox', []), loading: false
+  };
+
+  /* ---------- small helpers ---------- */
+  function $(s, r) { return (r || document).querySelector(s); }
+  function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full: cache is optional */ } }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parse(s) { var p = String(s).slice(0, 10).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function addDays(s, n) { var d = parse(s); d.setDate(d.getDate() + n); return iso(d); }
+  function monday(s) { var d = parse(s); var w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return iso(d); }
+  var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function nice(s) { var d = parse(s); return DOW[d.getDay()] + ' ' + MON[d.getMonth()] + ' ' + d.getDate(); }
+  function today() { return (S.boot && S.boot.today) ? String(S.boot.today).slice(0, 10) : iso(new Date()); }
+  function initials(n) { return String(n || '?').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase(); }
+  function nameOf(w) { return typeof w === 'string' ? w : (w && (w.name || w.worker)) || ''; }
+  function workers() { return ((S.boot && S.boot.workers) || []).map(nameOf).filter(Boolean); }
+  function isLead() { return S.role === 'Lead' || S.role === 'Admin'; }
+  function dayISO(it) { return String(it.date || '').slice(0, 10); }
+  function stKey(s) { s = String(s || ''); if (s === 'Done') return 'done'; if (s === 'Active') return 'act'; if (s === 'Cxl') return 'cxl'; if (s.indexOf('H-') === 0) return 'hold'; return 'todo'; }
+  function stTxt(s) { s = String(s || 'To Do'); return s.indexOf('H-') === 0 ? 'Hold: ' + (HOLD_TXT[s] || s.slice(2)) : s; }
+  function pill(s) { return '<span class="pill p-' + stKey(s) + '">' + esc(stTxt(s)) + '</span>'; }
+  function jobOf(id) {
+    var js = (S.range && S.range.jobs) || (S.boot && S.boot.jobs) || [];
+    for (var i = 0; i < js.length; i++) { var j = js[i]; if (j && (j.id === id || j.name === id || j.short === id)) return j; }
+    return { name: id || '', short: id || '', color: '#b8763d' };
+  }
+  function jobName(id) { var j = jobOf(id); return j.short || j.name || ''; }
+  function jobColor(id) { return jobOf(id).color || '#b8763d'; }
+  function toast(msg, undo) {
+    var t = $('#toast'); t.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button">Undo</button>' : '');
+    t.className = 'show'; clearTimeout(toast.t);
+    if (undo) $('button', t).onclick = function () { t.className = ''; undo(); };
+    toast.t = setTimeout(function () { t.className = ''; }, undo ? 7000 : 3500);
+  }
+  var ICON = {
+    check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>',
+    truck: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
+    qc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>',
+    list: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+    web: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+    map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+    phone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>',
+    file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>'
+  };
+
+  /* ---------- API: cache for reads, outbox for writes ---------- */
+  var READS = { getBootstrap: 1, getRange: 1, getDeliveries: 1, getJobSchedule: 1, getFiles: 1, getLists: 1 };
+  function post(fn, args, pin) {
+    return fetch(API, {
+      method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ phone: 1, pin: pin || '', fn: fn, args: args || [] })
+    }).then(function (r) { return r.text(); }).then(function (t) {
+      var j; try { j = JSON.parse(t); } catch (e) { throw new Error('The schedule sent back something unexpected.'); }
+      if (!j || !j.ok) { var er = new Error((j && j.error) || 'The schedule refused this.'); er.refused = true; throw er; }
+      return j.data;
+    });
+  }
+  function call(fn, args) {
+    var key = 'c:' + fn + ':' + JSON.stringify(args || []);
+    if (READS[fn]) {
+      return post(fn, args, S.pin).then(function (d) { setOnline(true); save(key, d); return d; })
+        .catch(function (e) { if (e.refused) throw e; setOnline(false); var c = load(key, null); if (c != null) return c; throw e; });
+    }
+    if (!S.online && !navigator.onLine) { queue(fn, args); return Promise.resolve({ queued: true }); }
+    return post(fn, args, S.pin).then(function (d) { setOnline(true); return d; })
+      .catch(function (e) { if (e.refused) throw e; setOnline(false); queue(fn, args); return { queued: true }; });
+  }
+  function queue(fn, args) { S.outbox.push({ fn: fn, args: args, pin: S.pin, t: Date.now() }); save('pwc_outbox', S.outbox); drawTop(); }
+  function flush() {
+    if (!S.outbox.length) return Promise.resolve();
+    var w = S.outbox[0];
+    return post(w.fn, w.args, w.pin).then(function () { S.outbox.shift(); save('pwc_outbox', S.outbox); return flush(); })
+      .catch(function (e) {
+        if (e.refused) { S.outbox.shift(); save('pwc_outbox', S.outbox); toast('A saved change was refused: ' + e.message); return flush(); }
+        setOnline(false);
+      });
+  }
+  function setOnline(v) { if (S.online !== v) { S.online = v; drawTop(); } }
+
+  /* ---------- data ---------- */
+  function rangeFor() {
+    var t = S.tab === 'sched' ? S.schedDay : S.day;
+    if (S.tab === 'sched' && S.schedMode === 'month') { var m = parse(S.month + '-01'); return [monday(iso(m)), addDays(monday(iso(new Date(m.getFullYear(), m.getMonth() + 1, 0))), 6)]; }
+    var mo = monday(t); return [mo, addDays(mo, 6)];
+  }
+  function refresh(quiet) {
+    if (S.loading || !API) return Promise.resolve();
+    S.loading = true;
+    var r = rangeFor();
+    return flush().then(function () {
+      return Promise.all([
+        S.boot ? null : call('getBootstrap', [false]).then(function (b) { S.boot = b; S.role = b.role || 'View'; }),
+        call('getRange', r).then(function (g) { S.range = g; S.rangeKey = r.join('|'); }),
+        call('getDeliveries', []).then(function (d) { S.dl = d || []; }).catch(function () { S.dl = S.dl || []; })
+      ]);
+    }).then(function () { S.loading = false; draw(); }, function (e) {
+      S.loading = false; draw(); if (!quiet) toast(e.message || 'Could not reach the schedule.');
+    });
+  }
+  function itemsOn(date, who) {
+    var it = (S.range && S.range.items) || [];
+    return it.filter(function (x) { return dayISO(x) === date && (!who || x.worker === who); })
+      .sort(function (a, b) { var da = a.status === 'Done', db = b.status === 'Done'; return da !== db ? (da ? 1 : -1) : (a.rank || 0) - (b.rank || 0); });
+  }
+  function offOn(date, who) {
+    var off = (S.range && S.range.off) || [];
+    return off.some(function (o) { return o && String(o.date || '').slice(0, 10) === date && (o.worker === who || o.name === who); });
+  }
+  function patchItem(id, ch) {
+    ((S.range && S.range.items) || []).forEach(function (x) { if (x.id === id) Object.keys(ch).forEach(function (k) { x[k] = ch[k]; }); });
+  }
+
+  /* ---------- top bar ---------- */
+  function drawTop() {
+    var top = $('#top'); if (!top) return;
+    var title = { today: S.me ? 'Hi, ' + S.me.split(' ')[0] : 'Today', sched: 'Schedule', deliv: 'Deliveries', pwc: 'PWC' }[S.tab];
+    var sub = S.tab === 'today' ? nice(S.day || today()) : S.tab === 'deliv' ? 'Upcoming loads' : S.tab === 'pwc' ? 'Premier Woodworking' : 'Production schedule';
+    var net = S.online ? '<span class="net on">Online</span>' : '<span class="net off">Offline' + (S.outbox.length ? ' · ' + S.outbox.length + ' to send' : '') + '</span>';
+    var lock = isLead() ? 'Lead' : 'View';
+    var h = '<div class="hrow"><div class="grow"><div class="sub">' + esc(sub) + '</div><h1>' + esc(title) + '</h1></div>' + net +
+      '<button type="button" class="av" id="bMe" aria-label="Change person (' + esc(S.me || 'none') + ', ' + lock + ')">' + esc(initials(S.me)) + '</button></div>';
+    if (S.tab === 'today') h += daysStrip(S.day, 'd');
+    top.innerHTML = h;
+    $('#bMe').onclick = pickPerson;
+    $$('[data-d]', top).forEach(function (b) { b.onclick = function () { setDay(b.getAttribute('data-d')); }; });
+  }
+  function daysStrip(sel, key) {
+    var mo = monday(sel), t = today(), h = '<div class="days" role="group" aria-label="Pick a day">';
+    for (var i = 0; i < 6; i++) {
+      var d = addDays(mo, i), dd = parse(d);
+      h += '<button type="button" data-' + key + '="' + d + '" class="' + (d === sel ? 'on ' : '') + (d === t ? 'today' : '') + '" aria-pressed="' + (d === sel) + '"><span class="d1">' + DOW[dd.getDay()] + '</span><span class="d2">' + dd.getDate() + '</span></button>';
+    }
+    return h + '</div>';
+  }
+  function setDay(d) {
+    var was = rangeFor().join('|'); S.day = d;
+    if (rangeFor().join('|') !== was) { S.range = null; draw(); refresh(); } else draw();
+  }
+
+  /* ---------- Today ---------- */
+  function viewToday() {
+    if (!S.me) return '<div class="card empty">Pick who you are to see your work.<br><br><button type="button" class="btn pri" id="bPick">I am…</button></div>';
+    if (!S.range) return skel();
+    var list = itemsOn(S.day, S.me), h = '';
+    var dl = (S.dl || []).filter(function (d) { return String(d.date || '').slice(0, 10) === S.day && !d.shipped; });
+    if (dl.length) h += '<button type="button" class="banner" id="bDl" style="text-align:left;width:100%"><span class="bi">' + ICON.truck + '</span><span><b>' + dl.length + ' deliver' + (dl.length > 1 ? 'ies' : 'y') + ' this day</b><br>' + esc(dl.map(function (d) { return d.job; }).join(', ')) + '</span></button>';
+    if (offOn(S.day, S.me)) h += '<div class="card empty">You are off this day.</div>';
+    var open = list.filter(function (x) { return x.status !== 'Done' && x.status !== 'Cxl'; });
+    var now = open.filter(function (x) { return x.status === 'Active'; })[0] || open[0];
+    if (now) {
+      var hold = stKey(now.status) === 'hold';
+      h += '<section class="now" aria-label="Now"><div class="lbl"><b>' + (now.status === 'Active' ? 'NOW' : 'NEXT UP') + '</b>' + pill(now.status) + '</div>' +
+        '<div><div class="t">' + esc(now.task || 'Task') + '</div><div class="j">' + esc(jobName(now.job)) + '</div><div class="m">' + esc((now.hrs || 0) + ' h planned') + (now.act ? ' · ' + esc(now.act) + ' h done' : '') + (now.carried ? ' · carried over' : '') + '</div></div>' +
+        (now.note ? '<div class="note">' + esc(now.note) + '</div>' : '') +
+        '<div class="row2"><button type="button" class="btn pri" data-done="' + esc(now.id) + '">' + ICON.check + ' Mark done</button>' +
+        (hold ? '<button type="button" class="btn line" data-todo="' + esc(now.id) + '">Back to To Do</button>' : '<button type="button" class="btn line" data-hold="' + esc(now.id) + '">' + ICON.pause + ' Hold</button>') + '</div></section>';
+    }
+    var rest = list.filter(function (x) { return x !== now; });
+    h += '<div class="sec"><span>' + (now ? 'UP NEXT' : 'MY WORK') + '</span><span>' + rest.length + ' more</span></div>';
+    if (!list.length) h += '<div class="card empty">Nothing on the schedule for you this day.</div>';
+    rest.forEach(function (x) { h += taskRow(x); });
+    return h;
+  }
+  function taskRow(x, showWho) {
+    var dn = x.status === 'Done';
+    return '<div class="card task' + (dn ? ' done' : '') + '"><span class="bar" style="background:' + esc(jobColor(x.job)) + '"></span>' +
+      '<button type="button" class="mid" data-open="' + esc(x.id) + '"><span class="tt">' + esc(x.task || 'Task') + '</span><span class="tj">' + esc(jobName(x.job)) + (showWho ? ' · ' + esc(x.worker) : '') + ' · ' + esc(x.hrs || 0) + ' h</span>' +
+      (dn ? '' : '<span>' + pill(x.status) + '</span>') + '</button>' +
+      '<button type="button" class="chk" ' + (dn ? 'data-undo' : 'data-done') + '="' + esc(x.id) + '" aria-label="' + (dn ? 'Undo done: ' : 'Mark done: ') + esc(x.task) + '">' + ICON.check + '</button></div>';
+  }
+  function skel() { return '<div class="skel"></div><div class="skel"></div><div class="skel"></div>'; }
+  function findItem(id) { return ((S.range && S.range.items) || []).filter(function (x) { return String(x.id) === String(id); })[0]; }
+
+  /* ---------- Done / Hold / Undo ---------- */
+  function doneSheet(id) {
+    var x = findItem(id); if (!x) return;
+    var hrs = +(x.act || x.hrs || 0);
+    openSheet('<div class="grab"></div><div><div class="sub">' + esc(jobName(x.job)) + '</div><h2>' + esc(x.task || 'Task') + '</h2></div>' +
+      '<label class="k" id="lHrs">HOURS SPENT</label><div class="step" role="group" aria-labelledby="lHrs"><button type="button" class="btn" id="hm" aria-label="Less">−</button><div class="v"><b id="hv">' + hrs + '</b><small>planned ' + esc(x.hrs || 0) + ' h</small></div><button type="button" class="btn" id="hp" aria-label="More">+</button></div>' +
+      '<button type="button" class="btn ok pri" id="bOk" style="background:var(--grn);color:#0d2a1b">' + ICON.check + ' Done</button>' +
+      '<button type="button" class="btn" id="bX">Cancel</button>');
+    function show() { $('#hv').textContent = hrs; }
+    $('#hm').onclick = function () { hrs = Math.max(0, hrs - 0.5); show(); };
+    $('#hp').onclick = function () { hrs = Math.min(24, hrs + 0.5); show(); };
+    $('#bX').onclick = closeSheet;
+    $('#bOk').onclick = function () { closeSheet(); setStatus(x, 'Done', hrs); };
+  }
+  function holdSheet(id) {
+    var x = findItem(id); if (!x) return;
+    needLead(function () {
+      openSheet('<div class="grab"></div><h2>Why on hold?</h2><div class="grid2">' + HOLDS.map(function (s) { return '<button type="button" class="btn" data-h="' + s + '">' + esc(HOLD_TXT[s]) + '</button>'; }).join('') + '</div><button type="button" class="btn" id="bX">Cancel</button>');
+      $('#bX').onclick = closeSheet;
+      $$('[data-h]', $('#sheet')).forEach(function (b) { b.onclick = function () { closeSheet(); setStatus(x, b.getAttribute('data-h'), x.act); }; });
+    });
+  }
+  function setStatus(x, st, act) {
+    var before = { status: x.status, act: x.act };
+    patchItem(x.id, { status: st, act: act }); draw();
+    call('setStatus', [x.id, st, act]).then(function (r) {
+      toast((st === 'Done' ? 'Marked done' : stTxt(st)) + (r && r.queued ? ' (will send when online)' : ''), function () {
+        patchItem(x.id, before); draw(); call('setStatus', [x.id, before.status || 'To Do', before.act]).catch(function (e) { toast(e.message); });
+      });
+    }).catch(function (e) { patchItem(x.id, before); draw(); toast(e.message); });
+  }
+
+  /* ---------- people + PIN ---------- */
+  function pickPerson() {
+    var ws = workers();
+    openSheet('<div class="grab"></div><h2>Who are you?</h2><div class="ppl">' + (ws.length ? ws.map(function (w) {
+      return '<button type="button" class="btn' + (w === S.me ? ' on' : '') + '" data-w="' + esc(w) + '">' + esc(w) + '</button>';
+    }).join('') : '<div class="empty">Loading people…</div>') + '</div>' +
+      '<button type="button" class="btn" id="bLink">Change schedule link</button><button type="button" class="btn" id="bLock">' + (isLead() ? 'Lock (back to view only)' : 'Lead sign in (PIN)') + '</button><button type="button" class="btn" id="bX">Close</button><div class="hint">PWC Shop ' + APP_VER + '</div>');
+    $$('[data-w]', $('#sheet')).forEach(function (b) { b.onclick = function () { S.me = b.getAttribute('data-w'); localStorage.setItem('pwc_me', S.me); closeSheet(); draw(); }; });
+    $('#bX').onclick = closeSheet;
+    $('#bLink').onclick = function () { closeSheet(); setupSheet(); };
+    $('#bLock').onclick = function () {
+      if (isLead()) { S.pin = ''; S.role = 'View'; localStorage.removeItem('pwc_pin'); closeSheet(); draw(); toast('Locked. View only.'); }
+      else { closeSheet(); pinSheet(function () { toast('Lead edits on.'); }); }
+    };
+  }
+  function setupSheet() {
+    openSheet('<div class="grab"></div><h2>Set up this phone</h2><div class="sub">Paste the Shop Schedule link once. Ask Martin for it.</div>' +
+      '<label class="k" for="sUrl">SCHEDULE LINK</label><input id="sUrl" type="url" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(API) + '">' +
+      '<div class="err" id="se" role="alert"></div><button type="button" class="btn pri" id="sGo">Start</button>' + (API ? '<button type="button" class="btn" id="bX">Cancel</button>' : ''));
+    if ($('#bX')) $('#bX').onclick = closeSheet;
+    $('#sGo').onclick = function () {
+      var u = $('#sUrl').value.trim(), was = API;
+      if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)) { $('#se').textContent = 'Paste the whole link (starts with https://script.google.com and ends with /exec).'; return; }
+      $('#se').textContent = 'Checking…'; API = u;
+      post('getBootstrap', [false], '').then(function (bt) {
+        localStorage.setItem('pwc_api', u); S.boot = bt; S.role = bt.role || 'View'; S.online = true; closeSheet();
+        refresh().then(function () { if (!S.me) pickPerson(); });
+      }).catch(function (e) { API = was; $('#se').textContent = e.refused ? e.message : 'Could not reach that link. Check it and the connection.'; });
+    };
+  }
+  function needLead(fn) { if (isLead()) fn(); else pinSheet(fn); }
+  function pinSheet(then) {
+    var pin = '';
+    openSheet('<div class="grab"></div><h2>Lead PIN</h2><div class="sub">Needed for holds, moves and edits.</div><div class="pindots" id="pd" aria-hidden="true"></div><div class="err" id="pe" role="alert"></div><div class="pinpad">' +
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, 'OK'].map(function (k) { return '<button type="button" class="btn' + (k === 'OK' ? ' pri' : '') + '" data-k="' + k + '"' + (k === 'C' ? ' aria-label="Clear"' : '') + '>' + k + '</button>'; }).join('') +
+      '</div><button type="button" class="btn" id="bX">Cancel</button>');
+    function dots() { $('#pd').innerHTML = pin.split('').map(function () { return '<i class="f"></i>'; }).join('') || '<i></i><i></i><i></i><i></i>'; }
+    dots();
+    $('#bX').onclick = closeSheet;
+    $$('[data-k]', $('#sheet')).forEach(function (b) {
+      b.onclick = function () {
+        var k = b.getAttribute('data-k');
+        if (k === 'C') pin = ''; else if (k !== 'OK') { if (pin.length < 8) pin += k; }
+        dots();
+        if (k !== 'OK' || !pin) return;
+        $('#pe').textContent = 'Checking…';
+        post('getBootstrap', [false], pin).then(function (bt) {
+          if (bt.role === 'Lead' || bt.role === 'Admin') {
+            S.pin = pin; S.role = bt.role; S.boot = bt; localStorage.setItem('pwc_pin', pin); closeSheet(); draw(); if (then) then();
+          } else { pin = ''; dots(); $('#pe').textContent = 'That PIN is not a Lead PIN.'; }
+        }).catch(function (e) { pin = ''; dots(); $('#pe').textContent = e.refused ? e.message : 'No connection. Try again when online.'; });
+      };
+    });
+  }
+
+  /* ---------- Schedule ---------- */
+  function viewSched() {
+    var m = S.schedMode, h = '<div class="seg" role="group" aria-label="View">' + ['day', 'week', 'month'].map(function (k) {
+      return '<button type="button" data-m="' + k + '" aria-pressed="' + (m === k) + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>';
+    }).join('') + '</div>';
+    if (m === 'day' || m === 'week') {
+      h += '<div class="row2"><button type="button" class="btn" data-nav="-1" aria-label="Back">‹ ' + (m === 'day' ? 'Day' : 'Week') + '</button><button type="button" class="btn" data-nav="0">' + esc(m === 'day' ? nice(S.schedDay) : 'Week of ' + nice(monday(S.schedDay))) + '</button><button type="button" class="btn" data-nav="1" aria-label="Next">' + (m === 'day' ? 'Day' : 'Week') + ' ›</button></div>';
+    } else {
+      var md = parse(S.month + '-01');
+      h += '<div class="row2"><button type="button" class="btn" data-nav="-1">‹</button><button type="button" class="btn" data-nav="0">' + MON[md.getMonth()] + ' ' + md.getFullYear() + '</button><button type="button" class="btn" data-nav="1">›</button></div>';
+    }
+    if (!S.range) return h + skel();
+    if (m === 'day') h += schedDay();
+    else if (m === 'week') h += schedWeek();
+    else h += schedMonth();
+    return h;
+  }
+  function schedDay() {
+    var h = '', any = false;
+    workers().forEach(function (w) {
+      var l = itemsOn(S.schedDay, w); if (!l.length && !offOn(S.schedDay, w)) return; any = true;
+      h += '<div class="sec"><span>' + esc(w.toUpperCase()) + '</span><span>' + l.reduce(function (s, x) { return s + (+x.hrs || 0); }, 0) + ' h</span></div>';
+      if (offOn(S.schedDay, w)) h += '<div class="card empty">Off</div>';
+      l.forEach(function (x) { h += taskRow(x); });
+    });
+    return any ? h : '<div class="card empty">Nothing scheduled this day.</div>';
+  }
+  function schedWeek() {
+    var mo = monday(S.schedDay), t = today(), days = [0, 1, 2, 3, 4, 5].map(function (i) { return addDays(mo, i); });
+    var h = '<div class="card wk" style="--n:6"><div class="wh"><span></span>' + days.map(function (d) { var dd = parse(d); return '<span class="' + (d === t ? 'td' : '') + '">' + DOW[dd.getDay()] + ' ' + dd.getDate() + '</span>'; }).join('') + '</div>';
+    workers().forEach(function (w, i) {
+      var cols = ['#f0a23b', '#5aa9e6', '#3fbf7f', '#ef5b4c', '#c79bf2', '#b8763d'];
+      h += '<div class="wr"><div class="who"><i style="background:' + cols[i % cols.length] + '">' + esc(initials(w)) + '</i>' + esc(w.split(' ')[0]) + '</div>';
+      days.forEach(function (d) {
+        h += '<div class="cell' + (d === t ? ' td' : '') + '">';
+        if (offOn(d, w)) h += '<span class="off">Off</span>';
+        itemsOn(d, w).forEach(function (x) { h += '<button type="button" class="blk' + (x.status === 'Done' ? ' dn' : '') + '" data-open="' + esc(x.id) + '" style="background:' + esc(jobColor(x.job)) + '">' + esc(jobName(x.job)) + '<br>' + esc(x.task) + '</button>'; });
+        h += '</div>';
+      });
+      h += '</div>';
+    });
+    return h + '</div>';
+  }
+  function schedMonth() {
+    var md = parse(S.month + '-01'), first = (md.getDay() + 6) % 7, n = new Date(md.getFullYear(), md.getMonth() + 1, 0).getDate(), t = today();
+    var dls = {}; (S.dl || []).forEach(function (d) { var k = String(d.date || '').slice(0, 10); dls[k] = (dls[k] || 0) + 1; });
+    var h = '<div class="card mon">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(function (x) { return '<b>' + x + '</b>'; }).join('');
+    for (var i = 0; i < first; i++) h += '<span class="blank"></span>';
+    for (var d = 1; d <= n; d++) {
+      var k = S.month + '-' + pad(d), c = itemsOn(k).length;
+      h += '<button type="button" data-goday="' + k + '" class="' + (k === t ? 'td ' : '') + (dls[k] ? 'dl' : '') + '" aria-label="' + esc(nice(k)) + ', ' + c + ' tasks' + (dls[k] ? ', ' + dls[k] + ' deliveries' : '') + '">' + d + '<small>' + (dls[k] ? dls[k] + ' dlv' : c ? c + ' tasks' : '') + '</small></button>';
+    }
+    return h + '</div>';
+  }
+  function schedNav(n) {
+    var m = S.schedMode;
+    if (m === 'day') S.schedDay = n ? addDays(S.schedDay, n) : today();
+    else if (m === 'week') S.schedDay = n ? addDays(S.schedDay, 7 * n) : today();
+    else { var md = parse(S.month + '-01'); md = n ? new Date(md.getFullYear(), md.getMonth() + n, 1) : new Date(); S.month = iso(md).slice(0, 7); }
+    S.range = null; draw(); refresh();
+  }
+
+  /* lead edit: move / note / hours */
+  function editSheet(id) {
+    var x = findItem(id); if (!x) return;
+    var ws = workers();
+    openSheet('<div class="grab"></div><div><div class="sub">' + esc(jobName(x.job)) + ' · ' + esc(x.worker) + ' · ' + esc(nice(dayISO(x))) + '</div><h2>' + esc(x.task) + '</h2></div>' + pill(x.status) +
+      (x.note ? '<div class="card empty" style="text-align:left">' + esc(x.note) + '</div>' : '') +
+      '<div class="row2"><button type="button" class="btn ok" id="eDone">' + ICON.check + ' Done</button><button type="button" class="btn line" id="eHold">Hold</button></div>' +
+      '<label class="k" for="eW">MOVE TO</label><select id="eW">' + ws.map(function (w) { return '<option' + (w === x.worker ? ' selected' : '') + '>' + esc(w) + '</option>'; }).join('') + '</select>' +
+      '<input type="date" id="eD" value="' + esc(dayISO(x)) + '" aria-label="Move to date">' +
+      '<label class="k" for="eN">NOTE</label><textarea id="eN">' + esc(x.note || '') + '</textarea>' +
+      '<label class="k" for="eH">PLANNED HOURS</label><input id="eH" type="number" inputmode="decimal" step="0.5" min="0" value="' + esc(x.hrs || 0) + '">' +
+      '<button type="button" class="btn pri" id="eSave">Save (Lead)</button><button type="button" class="btn" id="bX">Close</button>');
+    $('#bX').onclick = closeSheet;
+    $('#eDone').onclick = function () { closeSheet(); doneSheet(id); };
+    $('#eHold').onclick = function () { closeSheet(); holdSheet(id); };
+    $('#eSave').onclick = function () {
+      var w = $('#eW').value, d = $('#eD').value, note = $('#eN').value, hrs = +$('#eH').value || 0;
+      closeSheet();
+      needLead(function () {
+        var jobs = [];
+        if (note !== (x.note || '') || hrs !== +(x.hrs || 0)) {
+          jobs.push(call('saveAssignment', [{ id: x.id, date: dayISO(x), worker: x.worker, job: x.job, task: x.task, hrs: hrs, act: x.act, status: x.status, note: note }]));
+          patchItem(x.id, { note: note, hrs: hrs });
+        }
+        if (w !== x.worker || d !== dayISO(x)) { jobs.push(call('moveAssignment', [x.id, d, w])); patchItem(x.id, { worker: w, date: d }); }
+        draw();
+        Promise.all(jobs).then(function () { toast(jobs.length ? 'Saved' : 'No changes'); refresh(true); }).catch(function (e) { toast(e.message); refresh(true); });
+      });
+    };
+  }
+
+  /* ---------- Deliveries ---------- */
+  function viewDeliv() {
+    if (!S.dl) return skel();
+    var t = today(), list = S.dl.filter(function (d) { return String(d.date || '').slice(0, 10) >= addDays(t, -1); })
+      .sort(function (a, b) { return (String(a.date) + (a.time || '')).localeCompare(String(b.date) + (b.time || '')); });
+    if (!list.length) return '<div class="card empty">No deliveries coming up.</div>';
+    var h = '', last = '';
+    list.forEach(function (d, i) {
+      var day = String(d.date).slice(0, 10);
+      if (day !== last) { last = day; h += '<div class="sec"><span>' + esc(day === t ? 'TODAY' : nice(day).toUpperCase()) + '</span><span></span></div>'; }
+      h += dlvCard(d, i);
+    });
+    return h;
+  }
+  function filesOf(d) { return Array.isArray(d.fl) ? d.fl : Array.isArray(d.files) ? d.files : []; }
+  function dlvCard(d, i) {
+    var dd = parse(d.date), files = filesOf(d), nFiles = files.length || (+d.files || 0);
+    var drv = d.driver && d.driver.name ? d.driver : null, time = d.time || (drv && drv.time) || '';
+    var load = d.load || null; // step 2: {qc:[done,total], loaded:[done,total]}
+    var loadedOk = !load || (load.loaded && load.loaded[0] >= load.loaded[1]);
+    function bar(lbl, v, col) { var p = v ? Math.round(100 * v[0] / Math.max(1, v[1])) : 0; return '<div><div class="sl"><span>' + lbl + '</span><span>' + (v ? v[0] + '/' + v[1] : '—') + '</span></div><div class="tr"><i style="width:' + p + '%;background:' + col + '"></i></div></div>'; }
+    var h = '<article class="card dlv' + (d.shipped ? ' shipped' : '') + '"><div class="when"><b>' + esc(DOW[dd.getDay()].toUpperCase()) + '</b><span>' + esc(time || (dd.getMonth() + 1) + '/' + dd.getDate()) + '</span></div><div class="body">' +
+      '<div><div class="nm">' + esc(d.job || d.odoo || 'Delivery') + '</div><div class="meta">' + esc([d.type, d.site, drv ? 'Driver: ' + drv.name : ''].filter(Boolean).join(' · ')) + '</div>' +
+      (d.address ? '<div class="meta">' + esc(d.address) + '</div>' : '') + (d.note ? '<div class="meta">' + esc(d.note) + '</div>' : '') + '</div>' +
+      (d.shipped ? '<span>' + '<span class="pill p-done">Delivered</span></span>' :
+        '<div class="steps">' + bar('CHECK LIST', nFiles ? [1, 1] : [0, 1], 'var(--grn)') + bar('QC', load && load.qc, 'var(--amb)') + bar('LOADED', load && load.loaded, 'var(--blu)') + '</div>') +
+      '<div class="acts">' +
+      (d.address ? '<a class="btn" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.address) + '" target="_blank" rel="noopener">' + ICON.map + ' Map</a>' : '') +
+      (d.phone ? '<a class="btn" href="tel:' + esc(String(d.phone).replace(/[^\d+]/g, '')) + '">' + ICON.phone + ' Call</a>' : '') +
+      (files.length ? '<a class="btn" href="' + esc(files[0].url) + '" target="_blank" rel="noopener">' + ICON.file + ' List</a>' : '') + '</div>' +
+      (d.shipped ? '' : '<button type="button" class="btn ok" data-ship="' + i + '"' + (loadedOk ? '' : ' disabled') + '>' + ICON.check + (loadedOk ? ' Delivered' : ' Load the truck first') + '</button>') +
+      '</div></article>';
+    return h;
+  }
+  function delivered(idx) {
+    var t = today(), list = S.dl.filter(function (d) { return String(d.date || '').slice(0, 10) >= addDays(t, -1); })
+      .sort(function (a, b) { return (String(a.date) + (a.time || '')).localeCompare(String(b.date) + (b.time || '')); });
+    var d = list[idx]; if (!d) return;
+    openSheet('<div class="grab"></div><h2>Mark delivered?</h2><div class="sub">' + esc(d.job || d.odoo) + ' · ' + esc(nice(String(d.date).slice(0, 10))) + '</div><button type="button" class="btn ok pri" id="bOk">' + ICON.check + ' Yes, delivered</button><button type="button" class="btn" id="bX">Cancel</button>');
+    $('#bX').onclick = closeSheet;
+    $('#bOk').onclick = function () {
+      closeSheet();
+      var day = String(d.date).slice(0, 10), keys = [d.odoo, d.id, d.job].filter(Boolean).map(String);
+      call('getRange', [day, day]).then(function (g) {
+        var card = ((g && g.items) || []).filter(function (x) { return x.dv && keys.indexOf(String(x.dv)) >= 0; })[0];
+        if (card) return call('setStatus', [card.id, 'Done', card.act || card.hrs]);
+        return new Promise(function (res, rej) { needLead(function () { call('setShipped', [d.odoo || d.id, true]).then(res, rej); }); });
+      }).then(function (r) { d.shipped = true; draw(); toast('Delivered' + (r && r.queued ? ' (will send when online)' : '')); })
+        .catch(function (e) { toast(e.message); });
+    };
+  }
+
+  /* ---------- PWC (step 2 placeholder) ---------- */
+  function viewPwc() {
+    var mine = S.range ? itemsOn(today(), S.me).filter(function (x) { return x.status !== 'Done'; }).length : 0;
+    function tile(ic, col, t, s, attr) { return '<button type="button" class="card tile" ' + attr + '><span class="ic" style="background:' + col + '">' + ic + '</span><span><b>' + t + '</b><br><small>' + s + '</small></span></button>'; }
+    return '<div class="card" style="padding:18px;background:#2a1f10;border-color:#6b4a1c"><div class="sub" style="color:var(--amb);letter-spacing:1px">PREMIER WOODWORKING</div><h2 style="margin:4px 0 0;font-family:\'Space Grotesk\',Inter,sans-serif">Shop floor</h2><div class="sub">QC, pallets and truck loading.</div></div>' +
+      '<div class="tiles">' +
+      tile(ICON.list, 'var(--amb)', 'My tasks', mine + ' open today', 'data-go="today"') +
+      tile(ICON.truck, 'var(--blu)', 'Deliveries', ((S.dl || []).filter(function (d) { return !d.shipped; }).length) + ' coming up', 'data-go="deliv"') +
+      tile(ICON.qc, 'var(--grn)', 'QC check', 'Cabinets, parts, photos', 'data-qc') +
+      tile(ICON.truck, 'var(--wood)', 'Load truck', 'Pallets and truck photos', 'data-qc') +
+      '</div>' + (API ? '<a class="btn" href="' + esc(API) + '" target="_blank" rel="noopener">' + ICON.web + ' Open full schedule on the web</a>' : '');
+  }
+
+  /* ---------- sheet ---------- */
+  var lastFocus = null;
+  function openSheet(html) {
+    lastFocus = document.activeElement;
+    var s = $('#sheet'); s.innerHTML = '<div class="sh" role="dialog" aria-modal="true">' + html + '</div>'; s.hidden = false;
+    var f = $('button, input, select, textarea', s); if (f) f.focus();
+  }
+  function closeSheet() { var s = $('#sheet'); s.hidden = true; s.innerHTML = ''; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+  $('#sheet').addEventListener('click', function (e) { if (e.target.id === 'sheet') closeSheet(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+
+  /* ---------- draw + events ---------- */
+  function draw() {
+    drawTop();
+    $$('#tabs button').forEach(function (b) { if (b.getAttribute('data-tab') === S.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    var v = $('#view'), h = S.upd ? '<div class="upd"><span>Version ' + esc(S.upd) + ' is ready.' + (S.updUrl ? ' Tap Update, then Install.' : '') + '</span><button type="button" class="btn" id="bUpd">Update</button></div>' : '';
+    h += S.tab === 'today' ? viewToday() : S.tab === 'sched' ? viewSched() : S.tab === 'deliv' ? viewDeliv() : viewPwc();
+    v.innerHTML = h;
+  }
+  $('#view').addEventListener('click', function (e) {
+    var b = e.target.closest('button, [data-go]'); if (!b) return;
+    var a;
+    if ((a = b.getAttribute('data-done')) != null) doneSheet(a);
+    else if ((a = b.getAttribute('data-undo')) != null) { var x = findItem(a); if (x) setStatus(x, 'To Do', x.act); }
+    else if ((a = b.getAttribute('data-hold')) != null) holdSheet(a);
+    else if ((a = b.getAttribute('data-todo')) != null) { var y = findItem(a); if (y) needLead(function () { setStatus(y, 'To Do', y.act); }); }
+    else if ((a = b.getAttribute('data-open')) != null) editSheet(a);
+    else if ((a = b.getAttribute('data-m')) != null) { S.schedMode = a; S.range = null; draw(); refresh(); }
+    else if ((a = b.getAttribute('data-nav')) != null) schedNav(+a);
+    else if ((a = b.getAttribute('data-goday')) != null) { S.schedDay = a; S.schedMode = 'day'; S.range = null; draw(); refresh(); }
+    else if ((a = b.getAttribute('data-ship')) != null) delivered(+a);
+    else if ((a = b.getAttribute('data-go')) != null) setTab(a);
+    else if (b.hasAttribute('data-qc')) location.href = 'qc.html';
+    else if (b.id === 'bPick') pickPerson();
+    else if (b.id === 'bDl') setTab('deliv');
+    else if (b.id === 'bUpd') doUpdate();
+  });
+  function setTab(t) {
+    var was = rangeFor().join('|'); S.tab = t; location.hash = t;
+    if (rangeFor().join('|') !== was) { S.range = null; draw(); refresh(); } else { draw(); }
+    $('#view').scrollTop = 0;
+  }
+  $$('#tabs button').forEach(function (b) { b.onclick = function () { setTab(b.getAttribute('data-tab')); }; });
+
+  window.addEventListener('online', function () { setOnline(true); refresh(true); });
+  window.addEventListener('offline', function () { setOnline(false); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(true); checkUpdate(); } });
+  setInterval(function () { if (!document.hidden) refresh(true); }, REFRESH_MS);
+
+  /* ---------- updates ---------- */
+  function newer(a, b) { a = String(a).split('.').map(Number); b = String(b).split('.').map(Number); for (var i = 0; i < Math.max(a.length, b.length); i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); } return false; }
+  function checkUpdate() {
+    if (S.upd || !navigator.onLine) return;
+    if (IN_APK) {
+      /* APK: newest GitHub Release of this repo carries the APK (same as the QC tablets) */
+      if (!BUILD.repo) return;
+      fetch('https://api.github.com/repos/' + BUILD.repo + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (rel) {
+        if (!rel) return; var v = String(rel.tag_name || '').replace(/^v/, ''), apk = (rel.assets || []).filter(function (a) { return /\.apk$/i.test(a.name); })[0];
+        if (apk && newer(v, APP_VER)) { S.upd = v; S.updUrl = apk.browser_download_url; draw(); }
+      }).catch(function () { /* offline */ });
+      return;
+    }
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+      if (v && v.version && newer(v.version, APP_VER)) { S.upd = v.version; draw(); }
+    }).catch(function () { /* offline: try later */ });
+  }
+  function doUpdate() {
+    if (!S.updUrl) { location.reload(); return; }
+    var L = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AppLauncher;
+    if (L) L.openUrl({ url: S.updUrl }).catch(function () { window.open(S.updUrl, '_blank'); }); else window.open(S.updUrl, '_blank');
+  }
+  if (!IN_APK && 'serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* app still works without offline cache */ });
+  }
+
+  /* ---------- start ---------- */
+  var hs = (location.hash || '').slice(1); if (['today', 'sched', 'deliv', 'pwc'].indexOf(hs) >= 0) S.tab = hs;
+  S.day = S.schedDay = iso(new Date()); S.month = S.day.slice(0, 7);
+  var cb = load('c:getBootstrap:[false]', null); if (cb) { S.boot = cb; S.role = cb.role || 'View'; }
+  draw();
+  if (!API) setupSheet(); else refresh().then(function () {
+    if (S.boot && S.boot.today) { var t = String(S.boot.today).slice(0, 10); if (S.day !== t) { S.day = S.schedDay = t; S.month = t.slice(0, 7); S.range = null; refresh(true); } }
+    if (!S.me && S.boot) pickPerson();
+  });
+  checkUpdate();
+  window.__pwcShop = { S: S, ver: APP_VER };
+})();
