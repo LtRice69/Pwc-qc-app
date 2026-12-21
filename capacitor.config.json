@@ -1,6 +1,6 @@
 {
   "appId": "com.premierwoodworking.qc",
-  "appName": "PWC QC",
+  "appName": "PWC Shop",
   "webDir": "www",
   "server": { "androidScheme": "https" },
   "plugins": { "CapacitorHttp": { "enabled": true } }
