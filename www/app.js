@@ -388,9 +388,9 @@
     });
     return h;
   }
-  function filesOf(d) { return Array.isArray(d.files) ? d.files : []; }
+  function filesOf(d) { return Array.isArray(d.fl) ? d.fl : Array.isArray(d.files) ? d.files : []; }
   function dlvCard(d, i) {
-    var dd = parse(d.date), files = filesOf(d), nFiles = Array.isArray(d.files) ? d.files.length : (+d.files || 0);
+    var dd = parse(d.date), files = filesOf(d), nFiles = files.length || (+d.files || 0);
     var drv = d.driver && d.driver.name ? d.driver : null, time = d.time || (drv && drv.time) || '';
     var load = d.load || null; // step 2: {qc:[done,total], loaded:[done,total]}
     var loadedOk = !load || (load.loaded && load.loaded[0] >= load.loaded[1]);

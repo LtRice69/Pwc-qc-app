@@ -111,6 +111,7 @@ const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0
     await p.waitForSelector('.dlv');
     ok(await p.getAttribute('.dlv a[href^="tel:"]', 'href') === 'tel:555-555-0100'.replace(/-/g, ''), T + 'Call button dials the site');
     ok((await p.getAttribute('.dlv a[href*="maps"]', 'href')).includes('Main'), T + 'Map button opens the address');
+    ok((await p.getAttribute('.dlv a[href$="cl.pdf"]', 'href')) === 'https://example.com/cl.pdf', T + 'List button opens the checklist PDF');
     await p.screenshot({ path: `${OUT}/${dev.n}-6-deliveries.png` });
     await p.click('[data-ship="0"]');
     await p.click('#bOk');

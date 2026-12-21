@@ -12,7 +12,7 @@ function mock(today) {
       { id: 't4', date: add(1), worker: 'Alex', rank: 1, job: 'J1', task: 'Install hardware', hrs: 4, act: 0, status: 'To Do' },
       { id: 'dv1', date: today, worker: 'Casey', rank: 1, job: 'DV', task: 'Deliver Sample Library', hrs: 4, act: 0, status: 'To Do', dv: 'S00001' }
     ],
-    dl: [{ odoo: 'S00001', type: 'Delivery', date: today, time: '7:30 AM', job: 'Sample Library', shipped: false, site: 'Sample Library', address: '100 Main St, Anytown', phone: '555-555-0100', files: [{ name: 'Check List.pdf', url: 'https://example.com/cl.pdf' }], driver: { name: 'Casey', time: '7:30 AM', hrs: 4 } }]
+    dl: [{ odoo: 'S00001', type: 'Delivery', date: today, time: '7:30 AM', job: 'Sample Library', shipped: false, site: 'Sample Library', address: '100 Main St, Anytown', phone: '555-555-0100', files: 1, fl: [{ name: 'Check List.pdf', url: 'https://example.com/cl.pdf' }], driver: { name: 'Casey', time: '7:30 AM', hrs: 4 } }]
   };
   S.handle = body => {
     S.calls.push(body);
