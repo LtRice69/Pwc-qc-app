@@ -67,7 +67,7 @@
   };
 
   /* ---------- API: cache for reads, outbox for writes ---------- */
-  var READS = { getBootstrap: 1, getRange: 1, getDeliveries: 1, getJobSchedule: 1, getFiles: 1, getLists: 1 };
+  var READS = { phoneSync: 1, getBootstrap: 1, getRange: 1, getDeliveries: 1, getJobSchedule: 1, getFiles: 1, getLists: 1 };
   function post(fn, args, pin) {
     return fetch(API, {
       method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -111,14 +111,28 @@
     S.loading = true;
     var r = rangeFor();
     return flush().then(function () {
-      return Promise.all([
-        S.boot ? null : call('getBootstrap', [false]).then(function (b) { S.boot = b; S.role = b.role || 'View'; }),
-        call('getRange', r).then(function (g) { S.range = g; S.rangeKey = r.join('|'); }),
-        call('getDeliveries', []).then(function (d) { S.dl = d || []; }).catch(function () { S.dl = S.dl || []; })
-      ]);
-    }).then(function () { S.loading = false; draw(); }, function (e) {
+      /* first open: one quick call gives people, jobs and today's tasks, so Today shows before the week arrives */
+      if (S.boot) return null;
+      return call('getBootstrap', [true]).then(function (b) { S.boot = b; S.role = b.role || 'View'; if (b.first && !S.range) { S.range = b.first; draw(); } });
+    }).then(function () { return sync(r); }).then(function () {
+      S.loading = false;
+      /* the 2-minute refresh only redraws when something changed, so the list doesn't jump while scrolling */
+      if (quiet && JSON.stringify([S.range, S.dl]) === S.drawn) drawTop(); else draw();
+    }, function (e) {
       S.loading = false; draw(); if (!quiet) toast(e.message || 'Could not reach the schedule.');
     });
+  }
+  /* one call per refresh (schedule v29 phoneSync); falls back to the two older calls until v29 is live */
+  function sync(r) {
+    if (S.noSync) return legacySync(r);
+    return call('phoneSync', r).then(function (d) { S.range = d.range; S.dl = d.deliveries || []; })
+      .catch(function (e) { if (e.refused && /unknown action/i.test(e.message)) { S.noSync = true; return legacySync(r); } throw e; });
+  }
+  function legacySync(r) {
+    return Promise.all([
+      call('getRange', r).then(function (g) { S.range = g; }),
+      call('getDeliveries', []).then(function (d) { S.dl = d || []; }).catch(function () { S.dl = S.dl || []; })
+    ]);
   }
   function itemsOn(date, who) {
     var it = (S.range && S.range.items) || [];
@@ -544,17 +558,20 @@
         '<div class="row2"><div><label class="k" for="vD">DATE</label><input type="date" id="vD" value="' + esc(today()) + '"></div><div><label class="k" for="vT">TIME</label><select id="vT"><option value="">No time</option>' + opts(times, '7:30 AM') + '</select></div></div>' +
         '<label class="k" for="vR">DRIVER</label><select id="vR"><option value="">No driver yet</option>' + opts(workers()) + '</select>' +
         '<label class="k" for="vH">DRIVER HOURS</label><input id="vH" type="number" inputmode="decimal" step="0.5" min="0" value="4">' +
+        '<label class="k" for="vS">SITE</label><input id="vS" autocomplete="off" placeholder="Building or room">' +
+        '<label class="k" for="vA">ADDRESS</label><input id="vA" autocomplete="off" placeholder="Street, town">' +
+        '<div class="row2"><div><label class="k" for="vC">CONTACT</label><input id="vC" autocomplete="off"></div><div><label class="k" for="vF">PHONE</label><input id="vF" type="tel" autocomplete="off"></div></div>' +
         '<label class="k" for="vN">NOTE</label><textarea id="vN"></textarea>' +
         '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="vP" style="width:24px;min-height:24px"> This is a pick up (we collect it)</label>' +
-        '<div class="hint">Site, address and phone come from the Shipping Check List on the PC.</div>' +
+
         '<div class="err" id="ve" role="alert"></div><button type="button" class="btn pri" id="vGo">Add delivery</button><button type="button" class="btn" id="bX">Cancel</button>');
       $('#bX').onclick = closeSheet;
       $('#vGo').onclick = function () {
-        var f = { name: $('#vJ').value.trim(), date: $('#vD').value, note: $('#vN').value.trim(), pickup: $('#vP').checked }, drv = $('#vR').value, tm = $('#vT').value, hrs = +$('#vH').value || 4;
+        var f = { name: $('#vJ').value.trim(), date: $('#vD').value, time: $('#vT').value, site: $('#vS').value.trim(), address: $('#vA').value.trim(), contact: $('#vC').value.trim(), phone: $('#vF').value.trim(), note: $('#vN').value.trim(), pickup: $('#vP').checked }, drv = $('#vR').value, tm = $('#vT').value, hrs = +$('#vH').value || 4;
         if (!f.name) { $('#ve').textContent = 'Pick or type the job.'; return; }
         if (!f.date) { $('#ve').textContent = 'Pick a date.'; return; }
         closeSheet();
-        var tmp = { odoo: f.name, type: f.pickup ? 'Pick up' : 'Ship date', date: f.date, time: tm, manual: true, note: f.note, driver: drv ? { name: drv, time: tm, hrs: hrs } : null, files: 0 };
+        var tmp = { odoo: f.name, type: f.pickup ? 'Pick up' : 'Ship date', date: f.date, time: tm, site: f.site, address: f.address, contact: f.contact, phone: f.phone, manual: true, note: f.note, driver: drv ? { name: drv, time: tm, hrs: hrs } : null, files: 0 };
         S.dl = (S.dl || []).concat([tmp]); draw();
         call('addManual', [f]).then(function (r) {
           return drv ? call('setDriver', [f.name, f.date, drv, tm, hrs, f.pickup]) : r;
@@ -608,6 +625,7 @@
     drawTop();
     $$('#tabs button').forEach(function (b) { if (b.getAttribute('data-tab') === S.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     var v = $('#view'), h = S.upd ? '<div class="upd"><span>Version ' + esc(S.upd) + ' is ready.' + (S.updUrl ? ' Tap Update, then Install.' : '') + '</span><button type="button" class="btn" id="bUpd">Update</button></div>' : '';
+    S.drawn = JSON.stringify([S.range, S.dl]);
     h += S.tab === 'today' ? viewToday() : S.tab === 'sched' ? viewSched() : S.tab === 'deliv' ? viewDeliv() : viewPwc();
     v.innerHTML = h;
   }
@@ -677,7 +695,7 @@
   /* ---------- start ---------- */
   var hs = (location.hash || '').slice(1); if (['today', 'sched', 'deliv', 'pwc'].indexOf(hs) >= 0) S.tab = hs;
   S.day = S.schedDay = iso(new Date()); S.month = S.day.slice(0, 7);
-  var cb = load('c:getBootstrap:[false]', null); if (cb) { S.boot = cb; S.role = cb.role || 'View'; }
+  var cb = load('c:getBootstrap:[true]', null); if (cb) { S.boot = cb; S.role = cb.role || 'View'; }
   draw();
   if (!API) setupSheet(); else refresh().then(function () {
     if (S.boot && S.boot.today) { var t = String(S.boot.today).slice(0, 10); if (S.day !== t) { S.day = S.schedDay = t; S.month = t.slice(0, 7); S.range = null; refresh(true); } }
