@@ -12,13 +12,16 @@ function mock(today) {
       { id: 't4', date: add(1), worker: 'Alex', rank: 1, job: 'J1', task: 'Install hardware', hrs: 4, act: 0, status: 'To Do' },
       { id: 'dv1', date: today, worker: 'Casey', rank: 1, job: 'DV', task: 'Deliver Sample Library', hrs: 4, act: 0, status: 'To Do', dv: 'Sample Library' }
     ],
+    dr: [{ id: 'd1', customer: 'Sample GC', project: 'Sample Library', task: 'Shop drawings', status: 'In Progress', drafter: 'Pat', ball: 'PWC', due: add(2), dwgs: false, hwsub: true, hwest: false, note: '', lane: 'Active', ship: add(10) },
+      { id: 'd2', customer: 'Sample GC', project: 'Sample School', task: 'Revisions', status: 'Sent for Submittal', drafter: 'Pat', ball: 'Architect', due: add(-1), dwgs: true, hwsub: true, hwest: true, note: 'Waiting on comments', lane: 'Awaiting', ship: '' }],
     notes: {}, off: [{ date: add(1), worker: 'Sam', reason: 'PTO' }],
     dl: [{ odoo: 'Sample Library', type: 'Ship date', date: today, time: '7:30 AM', job: 'J1', shipped: false, site: 'Sample Library', address: '100 Main St, Anytown', phone: '555-555-0100', files: 1, fl: [{ name: 'Check List.pdf', url: 'https://example.com/cl.pdf' }], driver: { name: 'Casey', time: '7:30 AM', hrs: 4 } },
       { odoo: 'Sample School', type: 'Ship date', date: add(1), time: '9:00 AM', job: 'J2', shipped: '', files: 0, fl: [], load: { qc: [3, 3], loaded: [1, 3], shipped: [1, 3] } }]
   };
   S.handle = body => {
     if (!body.inner) S.calls.push(body);
-    const role = body.pin === '4321' ? 'Lead' : 'View';
+    const role = body.pin === '4321' ? 'Lead' : body.pin === '5678' ? 'Drafter' : body.pin === '9999' ? 'Admin' : 'View';
+    const needDr = () => { if (role !== 'Drafter' && role !== 'Admin') throw new Error('Drafter schedule: enter the Drafter PIN.'); };
     const a = body.args || [];
     const need = () => { if (role === 'View') throw new Error('Needs the Lead PIN.'); };
     switch (body.fn) {
@@ -36,6 +39,12 @@ function mock(today) {
       case 'setDriver': { need(); const d = S.dl.find(x => x.odoo === a[0] && x.date === a[1]); if (!a[2]) { d.driver = null; return true; } d.driver = { name: a[2], time: a[3], hrs: a[4] }; return true; }
       case 'deleteManual': { need(); S.dl = S.dl.filter(d => d.id !== a[0]); return true; }
       case 'moveAssignment': { need(); const x = S.items.find(i => i.id === a[0]); x.date = a[1]; x.worker = a[2]; return { ok: true }; }
+      case 'updateManual': { need(); const d = S.dl.find(x => x.id === a[0]); if (!d) throw new Error('That delivery was not found. Refresh the page.'); Object.assign(d, { odoo: a[1].name, date: a[1].date, time: a[1].time || '', site: a[1].site || '', address: a[1].address || '', contact: a[1].contact || '', phone: a[1].phone || '', note: a[1].note || '', type: a[1].pickup ? 'Pick up' : 'Ship date' }); return true; }
+      case 'routePlan': { if (S.noRoute) throw new Error('Unknown action.'); const [stops, mode] = a; if (!stops.length) throw new Error('Pick at least one delivery.'); const ord = mode === 'set' ? stops.slice().sort((x, y) => (x.min === '' ? 9e9 : x.min) - (y.min === '' ? 9e9 : y.min)) : stops.slice().reverse();
+        S.lastRoute = { stops, mode }; return { shop: '1 Shop Rd, Shopville', mode, legs: ord.concat([0]).map((x, k) => ({ min: 10 + k, mi: 5 + k })), totalMin: 42, totalMi: 25.5, order: ord.map(x => ({ id: x.id, name: x.name, address: x.address, time: x.time })) }; }
+      case 'getDrafting': needDr(); return S.dr;
+      case 'saveDrafting': { needDr(); const o = a[0]; let r = o.id && S.dr.find(x => x.id === o.id); if (!r) { r = { id: 'd' + (S.dr.length + 1) }; S.dr.push(r); } Object.assign(r, o, { id: r.id, lane: o.status === 'Done' ? 'Completed' : /submittal/i.test(o.status) ? 'Awaiting' : 'Active' }); return r.id; }
+      case 'deleteDrafting': { needDr(); S.dr = S.dr.filter(x => x.id !== a[0]); return true; }
       default: throw new Error('Not allowed: ' + body.fn);
     }
   };
