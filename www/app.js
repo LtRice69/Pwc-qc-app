@@ -63,11 +63,14 @@
     map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
     phone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>',
     file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>',
-    pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>'
+    pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>',
+    route: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/></svg>',
+    pen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+    draft: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21l3-1 12-12-2-2L4 18zM14 6l2 2"/><path d="M14 21h7"/></svg>'
   };
 
   /* ---------- API: cache for reads, outbox for writes ---------- */
-  var READS = { phoneSync: 1, getBootstrap: 1, getRange: 1, getDeliveries: 1, getJobSchedule: 1, getFiles: 1, getLists: 1 };
+  var READS = { phoneSync: 1, getBootstrap: 1, getRange: 1, getDeliveries: 1, getJobSchedule: 1, getFiles: 1, getLists: 1, getDrafting: 1 };
   function post(fn, args, pin) {
     return fetch(API, {
       method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -150,10 +153,10 @@
   /* ---------- top bar ---------- */
   function drawTop() {
     var top = $('#top'); if (!top) return;
-    var title = { today: S.me ? 'Hi, ' + S.me.split(' ')[0] : 'Today', sched: 'Schedule', deliv: 'Deliveries', pwc: 'PWC' }[S.tab];
-    var sub = S.tab === 'today' ? nice(S.day || today()) : S.tab === 'deliv' ? 'Upcoming loads' : S.tab === 'pwc' ? 'Premier Woodworking' : 'Production schedule';
+    var title = { today: S.me ? 'Hi, ' + S.me.split(' ')[0] : 'Today', sched: 'Schedule', deliv: 'Deliveries', pwc: 'PWC', draft: 'Drafting' }[S.tab];
+    var sub = S.tab === 'today' ? nice(S.day || today()) : S.tab === 'deliv' ? 'Upcoming loads' : S.tab === 'pwc' ? 'Premier Woodworking' : S.tab === 'draft' ? 'Shop drawings board' : 'Production schedule';
     var net = S.online ? '<span class="net on">Online</span>' : '<span class="net off">Offline' + (S.outbox.length ? ' · ' + S.outbox.length + ' to send' : '') + '</span>';
-    var lock = isLead() ? 'Lead' : 'View';
+    var lock = isLead() ? 'Lead' : S.role === 'Drafter' ? 'Drafter' : 'View';
     var h = '<div class="hrow"><div class="grow"><div class="sub">' + esc(sub) + '</div><h1>' + esc(title) + '</h1></div>' + net +
       '<button type="button" class="av" id="bMe" aria-label="Change person (' + esc(S.me || 'none') + ', ' + lock + ')">' + esc(initials(S.me)) + '</button></div>';
     if (S.tab === 'today') h += daysStrip(S.day, 'd');
@@ -273,9 +276,10 @@
     };
   }
   function needLead(fn) { if (isLead()) fn(); else pinSheet(fn); }
-  function pinSheet(then) {
+  function pinSheet(then, kind) {
+    var dr = kind === 'draft';
     var pin = '';
-    openSheet('<div class="grab"></div><h2>Lead PIN</h2><div class="sub">Needed for holds, moves and edits.</div><div class="pindots" id="pd" aria-hidden="true"></div><div class="err" id="pe" role="alert"></div><div class="pinpad">' +
+    openSheet('<div class="grab"></div><h2>' + (dr ? 'Drafter PIN' : 'Lead PIN') + '</h2><div class="sub">' + (dr ? 'Opens the drafting board. On this phone the schedule then shows the drafters.' : 'Needed for holds, moves and edits.') + '</div><div class="pindots" id="pd" aria-hidden="true"></div><div class="err" id="pe" role="alert"></div><div class="pinpad">' +
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, 'OK'].map(function (k) { return '<button type="button" class="btn' + (k === 'OK' ? ' pri' : '') + '" data-k="' + k + '"' + (k === 'C' ? ' aria-label="Clear"' : '') + '>' + k + '</button>'; }).join('') +
       '</div><button type="button" class="btn" id="bX">Cancel</button>');
     function dots() { $('#pd').innerHTML = pin.split('').map(function () { return '<i class="f"></i>'; }).join('') || '<i></i><i></i><i></i><i></i>'; }
@@ -289,9 +293,9 @@
         if (k !== 'OK' || !pin) return;
         $('#pe').textContent = 'Checking…';
         post('getBootstrap', [false], pin).then(function (bt) {
-          if (bt.role === 'Lead' || bt.role === 'Admin') {
+          if (dr ? (bt.role === 'Drafter' || bt.role === 'Admin') : (bt.role === 'Lead' || bt.role === 'Admin')) {
             S.pin = pin; S.role = bt.role; S.boot = bt; localStorage.setItem('pwc_pin', pin); closeSheet(); draw(); if (then) then();
-          } else { pin = ''; dots(); $('#pe').textContent = 'That PIN is not a Lead PIN.'; }
+          } else { pin = ''; dots(); $('#pe').textContent = dr ? 'That PIN is not the Drafter PIN.' : 'That PIN is not a Lead PIN.'; }
         }).catch(function (e) { pin = ''; dots(); $('#pe').textContent = e.refused ? e.message : 'No connection. Try again when online.'; });
       };
     });
@@ -508,7 +512,8 @@
     if (!list.length) return h + '<div class="card empty">No deliveries coming up.</div>';
     list.forEach(function (d, i) {
       var day = String(d.date).slice(0, 10);
-      if (day !== last) { last = day; h += '<div class="sec"><span>' + esc(day === t ? 'TODAY' : nice(day).toUpperCase()) + '</span><span></span></div>'; }
+      if (day !== last) { last = day; var nAd = list.filter(function (x) { return String(x.date).slice(0, 10) === day && !x.shipped && x.address; }).length;
+        h += '<div class="sec"><span>' + esc(day === t ? 'TODAY' : nice(day).toUpperCase()) + '</span><span>' + (nAd ? '<button type="button" class="lnk" data-route="' + esc(day) + '">' + ICON.route + ' Plan route (' + nAd + ')</button>' : '') + '</span></div>'; }
       h += dlvCard(d, i);
     });
     return h;
@@ -517,19 +522,22 @@
   function dlvCard(d, i) {
     var dd = parse(d.date), files = filesOf(d), nFiles = files.length || (+d.files || 0);
     var drv = d.driver && d.driver.name ? d.driver : null, time = d.time || (drv && drv.time) || '';
+    var pick = /pick/i.test(d.type || '');
     var load = d.load || null; // step 2: {qc:[done,total], loaded:[done,total]}
     var loadedOk = !load || (load.loaded && load.loaded[0] >= load.loaded[1]);
     function bar(lbl, v, col) { var p = v ? Math.round(100 * v[0] / Math.max(1, v[1])) : 0; return '<div><div class="sl"><span>' + lbl + '</span><span>' + (v ? v[0] + '/' + v[1] : '—') + '</span></div><div class="tr"><i style="width:' + p + '%;background:' + col + '"></i></div></div>'; }
     var h = '<article class="card dlv' + (d.shipped ? ' shipped' : '') + '"><div class="when"><b>' + esc(DOW[dd.getDay()].toUpperCase()) + '</b><span>' + esc(time || (dd.getMonth() + 1) + '/' + dd.getDate()) + '</span></div><div class="body">' +
-      '<div><div class="nm">' + esc(dlvName(d)) + '</div><div class="meta">' + esc([d.type, d.site, drv ? 'Driver: ' + drv.name : ''].filter(Boolean).join(' · ')) + '</div>' +
-      (d.address ? '<div class="meta">' + esc(d.address) + '</div>' : '') + (d.note ? '<div class="meta">' + esc(d.note) + '</div>' : '') + '</div>' +
+      '<div><div class="nm">' + esc(dlvName(d)) + '</div><div class="meta">' + esc([pick ? 'Pick up' : d.type, drv ? 'Driver: ' + drv.name : ''].filter(Boolean).join(' · ')) + '</div>' +
+      (d.site || d.address ? '<div class="meta"><b>' + (pick ? 'Pick up at' : 'Ship to') + ':</b> ' + esc([d.site, d.address].filter(Boolean).join(', ')) + '</div>' : '') +
+      (d.contact || d.phone ? '<div class="meta"><b>Contact:</b> ' + esc([d.contact, d.phone].filter(Boolean).join(' · ')) + '</div>' : '') +
+      (d.note ? '<div class="meta">' + esc(d.note) + '</div>' : '') + '</div>' +
       (d.shipped ? '<span>' + '<span class="pill p-done">Delivered</span></span>' :
         '<div class="steps">' + bar('CHECK LIST', nFiles ? [1, 1] : [0, 1], 'var(--grn)') + bar('QC', load && load.qc, 'var(--amb)') + bar('LOADED', load && load.loaded, 'var(--blu)') + '</div>') +
       '<div class="acts">' +
       (d.address ? '<a class="btn" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.address) + '" target="_blank" rel="noopener">' + ICON.map + ' Map</a>' : '') +
       (d.phone ? '<a class="btn" href="tel:' + esc(String(d.phone).replace(/[^\d+]/g, '')) + '">' + ICON.phone + ' Call</a>' : '') +
       (files.length ? '<a class="btn" href="' + esc(files[0].url) + '" target="_blank" rel="noopener">' + ICON.file + ' List</a>' : '') +
-      (d.manual && !d.shipped ? '<button type="button" class="btn" data-rmdl="' + i + '" aria-label="Remove this delivery">Remove</button>' : '') + '</div>' +
+      (d.manual && !d.shipped ? '<button type="button" class="btn" data-eddl="' + i + '" aria-label="Edit this delivery">' + ICON.pen + ' Edit</button><button type="button" class="btn" data-rmdl="' + i + '" aria-label="Remove this delivery">Remove</button>' : '') + '</div>' +
       (d.shipped ? '' : '<button type="button" class="btn ok" data-ship="' + i + '"' + (loadedOk ? '' : ' disabled') + '>' + ICON.check + (loadedOk ? ' Delivered' : ' Load the truck first') + '</button>') +
       '</div></article>';
     return h;
@@ -596,6 +604,127 @@
     });
   }
 
+  /* ---------- 1.0.6: edit a delivery typed in by hand (Lead) ---------- */
+  function timeList() { var times = []; for (var m = 5 * 60; m <= 18 * 60; m += 15) { var hh = Math.floor(m / 60), mm = m % 60; times.push((hh % 12 || 12) + ':' + pad(mm) + (hh < 12 ? ' AM' : ' PM')); } return times; }
+  function editDlvSheet(idx) {
+    var d = dlvList()[idx]; if (!d || !d.manual) return;
+    needLead(function () {
+      var pick = /pick/i.test(d.type || ''), times = timeList(), tm = dlvTime(d); if (tm && times.indexOf(tm) < 0) times.unshift(tm);
+      openSheet('<div class="grab"></div><h2>Edit delivery</h2>' +
+        '<label class="k" for="eJ">JOB</label><input id="eJ" list="eJl" autocomplete="off" value="' + esc(d.odoo) + '"><datalist id="eJl">' + opts(jobsList().map(function (j) { return j.name; })) + '</datalist>' +
+        '<div class="row2"><div><label class="k" for="eD">DATE</label><input type="date" id="eD" value="' + esc(String(d.date).slice(0, 10)) + '"></div><div><label class="k" for="eT">TIME</label><select id="eT"><option value="">No time</option>' + opts(times, tm) + '</select></div></div>' +
+        '<label class="k" for="eS" id="eSl">' + (pick ? 'PICK UP AT' : 'SHIP TO') + '</label><input id="eS" autocomplete="off" value="' + esc(d.site || '') + '" placeholder="Building or room">' +
+        '<label class="k" for="eA">ADDRESS</label><input id="eA" autocomplete="off" value="' + esc(d.address || '') + '" placeholder="Street, town">' +
+        '<div class="row2"><div><label class="k" for="eC">CONTACT</label><input id="eC" autocomplete="off" value="' + esc(d.contact || '') + '"></div><div><label class="k" for="eF">PHONE</label><input id="eF" type="tel" autocomplete="off" value="' + esc(d.phone || '') + '"></div></div>' +
+        '<label class="k" for="eN">NOTE</label><textarea id="eN">' + esc(d.note || '') + '</textarea>' +
+        '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="eP" style="width:24px;min-height:24px"' + (pick ? ' checked' : '') + '> This is a pick up (we collect it)</label>' +
+        '<div class="err" id="ee" role="alert"></div><button type="button" class="btn pri" id="eGo">Save delivery</button><button type="button" class="btn" id="bX">Cancel</button>');
+      $('#eP').onchange = function () { $('#eSl').textContent = $('#eP').checked ? 'PICK UP AT' : 'SHIP TO'; };
+      $('#bX').onclick = closeSheet;
+      $('#eGo').onclick = function () {
+        var f = { name: $('#eJ').value.trim(), date: $('#eD').value, time: $('#eT').value, site: $('#eS').value.trim(), address: $('#eA').value.trim(), contact: $('#eC').value.trim(), phone: $('#eF').value.trim(), note: $('#eN').value.trim(), pickup: $('#eP').checked };
+        if (!f.name) { $('#ee').textContent = 'Type the job.'; return; }
+        if (!f.date) { $('#ee').textContent = 'Pick a date.'; return; }
+        closeSheet();
+        var keep = JSON.stringify(d), drv = d.driver && d.driver.name ? d.driver : null, moved = f.name !== d.odoo || f.date !== String(d.date).slice(0, 10);
+        Object.assign(d, { odoo: f.name, date: f.date, time: f.time, site: f.site, address: f.address, contact: f.contact, phone: f.phone, note: f.note, type: f.pickup ? 'Pick up' : 'Ship date' }); draw();
+        call('updateManual', [d.id, f]).then(function (r) {
+          /* the driver card follows a move on the schedule; a new time goes on the card too */
+          return drv && !moved && f.time !== drv.time ? call('setDriver', [f.name, f.date, drv.name, f.time, drv.hrs || 4, f.pickup]) : r;
+        }).then(function (r) { toast('Delivery saved' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
+          .catch(function (e) { Object.assign(d, JSON.parse(keep)); draw(); toast(e.message); });
+      };
+    });
+  }
+
+  /* ---------- 1.0.6: plan a route for one day (Shop Schedule v35 routePlan) ---------- */
+  function routeSheet(day) {
+    var list = dlvList().filter(function (d) { return String(d.date).slice(0, 10) === day && !d.shipped && d.address; });
+    if (!list.length) return;
+    openSheet('<div class="grab"></div><h2>Plan route · ' + esc(nice(day)) + '</h2><div class="sub">Starts and ends at the shop. Untick a stop that goes on another truck.</div>' +
+      list.map(function (d, k) { return '<label class="rchk"><input type="checkbox" data-rs="' + k + '" checked><span><b>' + esc(dlvName(d)) + '</b>' + (dlvTime(d) ? ' · ' + esc(dlvTime(d)) : '') + '<br><small>' + esc(d.address) + '</small></span></label>'; }).join('') +
+      '<div class="seg" role="group" aria-label="Order by"><button type="button" aria-pressed="true" data-rm="time">Fastest</button><button type="button" aria-pressed="false" data-rm="dist">Shortest</button><button type="button" aria-pressed="false" data-rm="set">By time</button></div>' +
+      '<div class="err" id="re" role="alert"></div><div id="rOut"></div><button type="button" class="btn pri" id="rGo">' + ICON.route + ' Plan route</button><button type="button" class="btn" id="bX">Close</button>');
+    var mode = 'time';
+    $$('[data-rm]', $('#sheet')).forEach(function (b) { b.onclick = function () { mode = b.getAttribute('data-rm'); $$('[data-rm]', $('#sheet')).forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); }); }; });
+    $('#bX').onclick = closeSheet;
+    $('#rGo').onclick = function () {
+      var pick = $$('[data-rs]', $('#sheet')).filter(function (c) { return c.checked; }).map(function (c) { return list[+c.getAttribute('data-rs')]; });
+      if (!pick.length) { $('#re').textContent = 'Tick at least one stop.'; return; }
+      if (pick.length > 8) { $('#re').textContent = 'A route can have 8 stops at most. Split it into two trucks.'; return; }
+      var stops = pick.map(function (d, k) { var m = mins(dlvTime(d)); return { id: String(d.id || d.odoo + '|' + k), name: dlvName(d), address: d.address, time: dlvTime(d), min: m === '9999' ? '' : +m, contact: d.contact || '', phone: d.phone || '', note: d.note || '' }; });
+      $('#re').textContent = ''; $('#rGo').disabled = true; $('#rOut').innerHTML = '<div class="sub">Asking Google Maps…</div>';
+      post('routePlan', [stops, mode, []], S.pin).then(function (r) {
+        $('#rGo').disabled = false;
+        var url = 'https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=' + encodeURIComponent(r.shop) + '&destination=' + encodeURIComponent(r.shop) +
+          '&waypoints=' + encodeURIComponent(r.order.map(function (x) { return x.address; }).join('|'));
+        $('#rOut').innerHTML = '<div class="card rt"><div class="nm">' + esc(r.totalMin) + ' min · ' + esc(r.totalMi) + ' mi</div><ol>' +
+          r.order.map(function (x, k) { var l = r.legs[k] || {}; return '<li><b>' + esc(x.name) + '</b>' + (x.time ? ' · ' + esc(x.time) : '') + '<br><small>' + esc(x.address) + ' · ' + esc(l.min) + ' min, ' + esc(l.mi) + ' mi</small></li>'; }).join('') +
+          '<li><b>Back to the shop</b><br><small>' + esc((r.legs[r.order.length] || {}).min) + ' min, ' + esc((r.legs[r.order.length] || {}).mi) + ' mi</small></li></ol>' +
+          '<a class="btn ok" href="' + esc(url) + '" target="_blank" rel="noopener">' + ICON.map + ' Open in Google Maps</a></div>';
+      }).catch(function (e) {
+        $('#rGo').disabled = false; $('#rOut').innerHTML = '';
+        $('#re').textContent = /unknown action|not allowed: routeplan/i.test(e.message) ? 'The route planner needs the newest Shop Schedule (v35). Ask the office to update it.' : e.refused ? e.message : 'No connection. Route planning needs internet.';
+      });
+    };
+  }
+
+  /* ---------- 1.0.6: drafting board (Drafter PIN or Admin) ---------- */
+  var DR_ST = ['Internal Review', 'In Progress', 'Sent for Submittal', 'Done'], DR_LANES = [['Active', 'ACTIVE'], ['Awaiting', 'SENT FOR SUBMITTAL'], ['Completed', 'DONE']];
+  function canDraft() { return S.role === 'Drafter' || S.role === 'Admin'; }
+  function needDraft(fn) { if (canDraft()) fn(); else pinSheet(function () { S.range = null; refresh(true); fn(); }, 'draft'); }
+  function loadDrafting() { return call('getDrafting', []).then(function (d) { S.dr = d || []; draw(); }).catch(function (e) { S.dr = S.dr || []; S.drErr = e.message; draw(); }); }
+  function drName(x) { return [x.customer, x.project].filter(Boolean).join(' - ') || 'Job'; }
+  function viewDraft() {
+    if (!canDraft()) return '<div class="card empty">The drafting board is for drafters.<br><br><button type="button" class="btn pri" id="bDrPin">Enter the Drafter PIN</button></div>';
+    if (!S.dr) { loadDrafting(); return skel(); }
+    var h = '<button type="button" class="btn pri" id="bAddDr">+ Add drafting job</button>' + (S.drErr ? '<div class="err">' + esc(S.drErr) + '</div>' : '');
+    var t = today();
+    DR_LANES.forEach(function (ln) {
+      var l = S.dr.filter(function (x) { return x.lane === ln[0]; }).sort(function (a, b) { return (a.due || '9999').localeCompare(b.due || '9999'); });
+      if (ln[0] === 'Completed') l = l.slice(0, 10);
+      h += '<div class="sec"><span>' + ln[1] + '</span><span>' + l.length + '</span></div>';
+      if (!l.length) h += '<div class="card empty" style="padding:14px">None.</div>';
+      l.forEach(function (x) {
+        var late = x.due && x.due < t && x.lane !== 'Completed';
+        h += '<button type="button" class="card drc" data-dr="' + esc(x.id) + '"><div class="nm">' + esc(drName(x)) + '</div>' +
+          '<div class="meta">' + esc([x.task, x.status, x.drafter ? 'Drafter: ' + x.drafter : '', x.ball ? 'Ball: ' + x.ball : ''].filter(Boolean).join(' · ')) + '</div>' +
+          '<div class="meta">' + (x.due ? '<span' + (late ? ' style="color:#ff9388;font-weight:700"' : '') + '>Due ' + esc(nice(x.due)) + '</span>' : 'No due date') + (x.ship ? ' · Ships ' + esc(nice(x.ship)) : '') + '</div>' +
+          '<div class="chips">' + [['dwgs', 'Shop dwgs'], ['hwsub', 'HW submittal'], ['hwest', 'HW estimate']].map(function (c) { return '<span class="chip' + (x[c[0]] ? ' on' : '') + '">' + (x[c[0]] ? '✓ ' : '') + c[1] + '</span>'; }).join('') + '</div>' +
+          (x.note ? '<div class="meta">' + esc(x.note) + '</div>' : '') + '</button>';
+      });
+    });
+    return h;
+  }
+  function draftSheet(id) {
+    needDraft(function () {
+      var x = id ? (S.dr || []).filter(function (y) { return y.id === id; })[0] : { status: 'Internal Review' }; if (!x) return;
+      var drafters = workers();
+      openSheet('<div class="grab"></div><h2>' + (id ? 'Drafting job' : 'Add drafting job') + '</h2>' +
+        '<div class="row2"><div><label class="k" for="dC">CUSTOMER</label><input id="dC" autocomplete="off" value="' + esc(x.customer || '') + '"></div><div><label class="k" for="dP">PROJECT</label><input id="dP" autocomplete="off" value="' + esc(x.project || '') + '"></div></div>' +
+        '<label class="k" for="dT">TASK</label><input id="dT" autocomplete="off" value="' + esc(x.task || '') + '" placeholder="Shop drawings, revisions…">' +
+        '<label class="k" for="dS">STATUS</label><select id="dS">' + opts(DR_ST, x.status) + '</select>' +
+        '<div class="row2"><div><label class="k" for="dW">DRAFTER</label><select id="dW"><option value="">Not set</option>' + opts(drafters.indexOf(x.drafter) < 0 && x.drafter ? [x.drafter].concat(drafters) : drafters, x.drafter) + '</select></div><div><label class="k" for="dB">BALL IN COURT</label><input id="dB" autocomplete="off" value="' + esc(x.ball || '') + '" placeholder="PWC, GC, Architect"></div></div>' +
+        '<label class="k" for="dD">DUE</label><input type="date" id="dD" value="' + esc(x.due || '') + '">' +
+        [['dwgs', 'Shop drawings done'], ['hwsub', 'Hardware submittal done'], ['hwest', 'Hardware estimate done']].map(function (c) { return '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" data-dk="' + c[0] + '" style="width:24px;min-height:24px"' + (x[c[0]] ? ' checked' : '') + '> ' + c[1] + '</label>'; }).join('') +
+        '<label class="k" for="dN">NOTE</label><textarea id="dN">' + esc(x.note || '') + '</textarea>' +
+        '<div class="err" id="de" role="alert"></div><button type="button" class="btn pri" id="dGo">Save</button>' + (id ? '<button type="button" class="btn" id="dDel">Delete</button>' : '') + '<button type="button" class="btn" id="bX">Cancel</button>');
+      $('#bX').onclick = closeSheet;
+      if (id) $('#dDel').onclick = function () {
+        if ($('#dDel').getAttribute('data-sure') !== '1') { $('#dDel').setAttribute('data-sure', '1'); $('#dDel').textContent = 'Tap again to delete'; $('#dDel').className = 'btn bad'; return; }
+        closeSheet(); var keep = S.dr.slice(); S.dr = S.dr.filter(function (y) { return y.id !== id; }); draw();
+        call('deleteDrafting', [id]).then(function (r) { toast('Deleted' + (r && r.queued ? ' (will send when online)' : '')); loadDrafting(); }).catch(function (e) { S.dr = keep; draw(); toast(e.message); });
+      };
+      $('#dGo').onclick = function () {
+        var o = { id: id || '', customer: $('#dC').value.trim(), project: $('#dP').value.trim(), task: $('#dT').value.trim(), status: $('#dS').value, drafter: $('#dW').value, ball: $('#dB').value.trim(), due: $('#dD').value, note: $('#dN').value.trim() };
+        $$('[data-dk]', $('#sheet')).forEach(function (c) { o[c.getAttribute('data-dk')] = c.checked; });
+        if (!o.customer && !o.project) { $('#de').textContent = 'Type the customer or project.'; return; }
+        closeSheet();
+        call('saveDrafting', [o]).then(function (r) { toast((id ? 'Saved' : 'Added') + (r && r.queued ? ' (will send when online)' : '')); loadDrafting(); }).catch(function (e) { toast(e.message); });
+      };
+    });
+  }
+
   /* ---------- PWC (step 2 placeholder) ---------- */
   function viewPwc() {
     var mine = S.range ? itemsOn(today(), S.me).filter(function (x) { return x.status !== 'Done'; }).length : 0;
@@ -606,6 +735,7 @@
       tile(ICON.truck, 'var(--blu)', 'Deliveries', ((S.dl || []).filter(function (d) { return !d.shipped; }).length) + ' coming up', 'data-go="deliv"') +
       tile(ICON.qc, 'var(--grn)', 'QC check', 'Cabinets, parts, photos', 'data-qc') +
       tile(ICON.truck, 'var(--wood)', 'Load truck', 'Pallets and truck photos', 'data-qc') +
+      tile(ICON.draft, '#9b7bd4', 'Drafting board', canDraft() ? 'Shop drawings, due dates' : 'Drafter PIN', 'data-go="draft"') +
       '</div>' + (API ? '<a class="btn" href="' + esc(API) + '" target="_blank" rel="noopener">' + ICON.web + ' Open full schedule on the web</a>' : '');
   }
 
@@ -623,10 +753,10 @@
   /* ---------- draw + events ---------- */
   function draw() {
     drawTop();
-    $$('#tabs button').forEach(function (b) { if (b.getAttribute('data-tab') === S.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    $$('#tabs button').forEach(function (b) { if (b.getAttribute('data-tab') === (S.tab === 'draft' ? 'pwc' : S.tab)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     var v = $('#view'), h = S.upd ? '<div class="upd"><span>Version ' + esc(S.upd) + ' is ready.' + (S.updUrl ? ' Tap Update, then Install.' : '') + '</span><button type="button" class="btn" id="bUpd">Update</button></div>' : '';
     S.drawn = JSON.stringify([S.range, S.dl]);
-    h += S.tab === 'today' ? viewToday() : S.tab === 'sched' ? viewSched() : S.tab === 'deliv' ? viewDeliv() : viewPwc();
+    h += S.tab === 'today' ? viewToday() : S.tab === 'sched' ? viewSched() : S.tab === 'deliv' ? viewDeliv() : S.tab === 'draft' ? viewDraft() : viewPwc();
     v.innerHTML = h;
   }
   $('#view').addEventListener('click', function (e) {
@@ -648,6 +778,11 @@
     else if ((a = b.getAttribute('data-off')) != null) offSheet(a, S.schedDay);
     else if ((a = b.getAttribute('data-note')) != null) noteSheet(a);
     else if ((a = b.getAttribute('data-rmdl')) != null) removeDlv(+a);
+    else if ((a = b.getAttribute('data-eddl')) != null) editDlvSheet(+a);
+    else if ((a = b.getAttribute('data-route')) != null) routeSheet(a);
+    else if ((a = b.getAttribute('data-dr')) != null) draftSheet(a);
+    else if (b.id === 'bAddDr') draftSheet('');
+    else if (b.id === 'bDrPin') needDraft(function () { S.dr = null; draw(); });
     else if (b.id === 'bAddDl') addDlvSheet();
     else if (b.hasAttribute('data-qc')) location.href = 'qc.html';
     else if (b.id === 'bPick') pickPerson();
@@ -693,7 +828,7 @@
   }
 
   /* ---------- start ---------- */
-  var hs = (location.hash || '').slice(1); if (['today', 'sched', 'deliv', 'pwc'].indexOf(hs) >= 0) S.tab = hs;
+  var hs = (location.hash || '').slice(1); if (['today', 'sched', 'deliv', 'pwc', 'draft'].indexOf(hs) >= 0) S.tab = hs;
   S.day = S.schedDay = iso(new Date()); S.month = S.day.slice(0, 7);
   var cb = load('c:getBootstrap:[true]', null); if (cb) { S.boot = cb; S.role = cb.role || 'View'; }
   draw();

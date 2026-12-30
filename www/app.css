@@ -138,3 +138,19 @@ select.btn{appearance:none;-webkit-appearance:none;text-align:center}
 @media (prefers-reduced-motion:no-preference){.chk,.btn{transition:transform .08s}.chk:active,.btn:active{transform:scale(.96)}}
 .btn svg,.banner svg,.tile .ic svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .btn.pri svg{width:24px;height:24px}
+/* 1.0.6: route, drafting board, delivery details */
+.lnk{background:none;border:0;color:var(--amb);font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 4px}
+.lnk svg,.btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.meta b{color:var(--tx);font-weight:700}
+.rchk{display:flex;gap:12px;align-items:flex-start;padding:10px 2px;border-bottom:1px solid #40372e}
+.rchk input{width:24px;min-height:24px;margin-top:2px}
+.rchk small{color:var(--mut)}
+.rt{padding:14px;margin:8px 0}
+.rt ol{margin:8px 0 12px;padding-left:22px;display:grid;gap:8px}
+.rt small{color:var(--mut)}
+.drc{display:block;width:100%;text-align:left;color:var(--tx);font:inherit;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.chip{font-size:12px;font-weight:700;border-radius:8px;padding:4px 8px;background:var(--card2);color:var(--mut)}
+.chip.on{background:#1d3a2b;color:#7fe0ad}
+.drc,.rt{padding:14px}.drc .nm,.rt .nm{font-weight:800;font-size:16px}.drc .meta{font-size:13px;color:var(--mut);margin-top:3px}
+.dlv .acts{flex-wrap:wrap}
