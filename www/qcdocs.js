@@ -56,8 +56,9 @@
     var box = function (cx, cy, v) { var s = 13, x = cx - 6.5, yy = cy - 6.5; pg.drawRectangle({ x: x, y: yy, width: s, height: s, borderColor: black, borderWidth: 1.2, color: rgb(1, 1, 1) });
       if (v === "yes") { line(x + 2.6, yy + 6.6, x + 5.4, yy + 3, 1.8); line(x + 5.4, yy + 3, x + 10.6, yy + 10.4, 1.8); }
       if (v === "no") { line(x + 3, yy + 3, x + 10, yy + 10, 1.8, red); line(x + 3, yy + 10, x + 10, yy + 3, 1.8, red); } };
+    var needOf = {}; (job.cabinets || []).concat(job.parts || []).forEach(function (r) { needOf[r.id] = +r.qty || 1; });
     var phN = {}; (rep.items || []).forEach(function (it) { var n = (it.photos || []).length + (it.labelPhoto || []).length; if (n) phN[it.key] = n; });
-    var st = function (id) { var s = S.items[id], last = s && s.last; return { s: s, last: last, pass: !!(last && last.pass), fail: !!(last && !last.pass), loaded: !!(s && s.loaded), extra: phN[id] ? (phN[id] > 1 ? phN[id] + " photos" : "photo") : "" }; };
+    var st = function (id) { var s = S.items[id], last = s && s.last; return { s: s, last: last, pass: !!(last && last.pass), fail: !!(last && !last.pass), loaded: !!(s && s.loaded), got: s && s.count, need: needOf[id], extra: phN[id] ? (phN[id] > 1 ? phN[id] + " photos" : "photo") : "" }; };
     var rows = (job.cabinets || []).concat(job.parts || []);
     var pcs = (job.parts || []).reduce(function (a, r) { return a + (r.qty || 1); }, 0), cabN = (job.cabinets || []).reduce(function (a, r) { return a + (r.qty || 1); }, 0);
     var roomsOf = function (list) { var out = [], cur = null; list.forEach(function (c) { var k = (multi ? "Load " + (c.load || 1) + " · " : "") + "Room: " + (c.room || "-"); if (!cur || cur.k !== k) { cur = { k: k, items: [] }; out.push(cur); } cur.items.push(c); }); return out; };
@@ -109,15 +110,20 @@
     /* the three QC columns + note for one line. q = st(id) for a cabinet / part, or {hw: "Yes"|"No"|"N/A"|"", loaded} for hardware */
     var marks = function (cl, q, qty, cy, bot) { var C = {}; cl.forEach(function (c) { C[c.k] = c; });
       var done = q.pass || q.fail, note = "";
-      if (q.pass) center(String(qty || 1), C.cnt, cy - 4, 11, FB);
+      /* only a number somebody counted; a single piece that passed is 1 */
+      var got = q.got != null && q.got !== "" ? q.got : q.pass && !q.hw && +(qty || 1) === 1 ? "1" : "", dif = got !== "" && q.need ? +got - q.need : 0;
+      if (q.pass && got !== "") center(String(got), C.cnt, cy - 4, 11, FB, dif < 0 ? red : black);
       if (q.na) center("N/A", C.rev, cy - 3, 8, FB); else box(C.rev.x + C.rev.w / 2, cy, q.pass ? "yes" : q.fail ? "no" : "");
       box(C.shp.x + C.shp.w / 2, cy, q.loaded ? "yes" : "");
-      if (q.fail) note = "FAILED: " + (q.last && q.last.comment || q.why || "see QC report"); else if (done || q.by) note = [q.s && q.s.pallet, (q.last && q.last.by) || q.by].filter(Boolean).join(" · ");
+      if (q.fail && q.hw) note = [q.why.toUpperCase(), q.by].filter(Boolean).join(" · "); else if (q.fail) note = "FAILED: " + (q.last && q.last.comment || q.why || "see QC report"); else if (done || q.by) note = [q.s && q.s.pallet, (q.last && q.last.by) || q.by].filter(Boolean).join(" · ");
+      if (dif && !q.fail) note = [dif < 0 ? -dif + " SHORT" : dif + " extra", note].filter(Boolean).join(" · ");
       if (q.extra) note = [note, q.extra].filter(Boolean).join(" · ");
-      lines(note, F, 6.5, C.note.w - 6, 2).forEach(function (l, i, all) { text(l, C.note.x + 3, bot + (all.length === 1 ? 7.5 : 11 - i * 7.5), 6.5, F, q.fail ? red : black); }); };
+      lines(note, F, 6.5, C.note.w - 6, 2).forEach(function (l, i, all) { text(l, C.note.x + 3, bot + (all.length === 1 ? 7.5 : 11 - i * 7.5), 6.5, F, q.fail || dif < 0 ? red : black); }); };
     var tail = function (label) { if (y - 82 < 18) newPage();
       pg.drawRectangle({ x: M, y: y - 46, width: CW, height: 46, borderColor: black, borderWidth: 1.2 }); text("SHORTAGES / DAMAGE / REMARKS" + (label ? " - " + label : ""), M + 6, y - 9, 6.5, F, grey);
-      var rem = []; rows.forEach(function (r) { var q = st(r.id); if (q.fail) rem.push(r.num + " failed QC" + (q.last.comment ? ": " + q.last.comment : "")); });
+      var rem = []; rows.forEach(function (r) { var q = st(r.id); if (q.fail) rem.push(r.num + " failed QC" + (q.last.comment ? ": " + q.last.comment : "")); else if (q.pass && q.got && +q.got < q.need) rem.push(r.num + " " + (q.need - q.got) + " short"); });
+      if (rep.hw) rep.hw.items.forEach(function (x) { if (x.val === "Yes" && x.need && x.qty && +x.qty < x.need) rem.push(x.name + " " + (x.need - x.qty) + " short"); else if (x.val === "No") rem.push(x.name + " missing"); });
+      (rep.loadQ || []).forEach(function (l) { (l.std || []).forEach(function (x) { if (x.val === "No") rem.push(x.name + " missing"); }); });
       var lq = S.loadQ || {}; Object.keys(lq).forEach(function (l) { rem.push((multi ? "Load " + l + ": " : "") + "hanging cleat / toe kick " + (lq[l].cleat || "-") + ", installation print " + (lq[l].print || "-")); });
       lines(rem.join("   |   "), F, 7.5, CW - 14, 3).forEach(function (l, i) { text(l, M + 6, y - 20 - i * 9, 7.5, F); });
       y -= 70; var SO = (sh.signoff && sh.signoff.length ? sh.signoff : ["Packed by", "Checked by", "Driver", "Received by", "Date"]).slice(0, 6), sw = (CW - (SO.length - 1) * 12) / SO.length;
@@ -137,16 +143,22 @@
     /* hardware lines: the PC's own rows when it sent them (job.sheet.hw), else the names; the tablet's answers are matched by name */
     var hwRep = rep.hw, hwDone = S.hwDone || {}, hwBy = hwRep ? rep.by : (Object.keys(hwDone).length ? hwDone[Object.keys(hwDone)[0]].by : ""), nm = function (v) { return String(v || "").toLowerCase().replace(/[^a-z0-9]/g, ""); };
     var hwRows = (sh.hw && sh.hw.length ? sh.hw : (job.hardware || []).map(function (n) { return { part: n }; })).map(function (r) { return { part: [r.part, sh.hw && sh.hw.length ? "" : ""].join(""), room: r.room || "", size: r.size || "", qty: r.qty == null ? "" : r.qty, key: nm([r.part, r.size].filter(Boolean).join(" ")) }; });
+    var hwN = {}; hwRows.forEach(function (r) { hwN[r.key] = (hwN[r.key] || 0) + 1; });
     var hwAns = {}; if (hwRep) hwRep.items.forEach(function (x) { hwAns[nm(x.name)] = x; });
     newPage("first");
     section("HARDWARE", hwRows, hwRows.length + " line" + (hwRows.length === 1 ? "" : "s") + (hwRep ? " · checked in this report" : hwBy ? " · checked earlier by " + hwBy : " · not checked yet"), function (r) { var a = hwAns[r.key] || hwAns[nm(r.part)], v = a ? a.val : "";
-      return { pass: v === "Yes", fail: v === "No", na: v === "N/A", loaded: !!(hwRep && hwRep.loaded === true && v === "Yes"), by: v ? rep.by : "", why: "missing", extra: a ? [a.qty ? "qty " + a.qty : "", a.keyNo ? "key # " + a.keyNo : "", (a.photos || []).length ? "photo" : ""].filter(Boolean).join(" ") : "" }; });
+      var one = (hwN[r.key] || 0) < 2, same = a && a.need && +a.qty === a.need;   /* the same part on several lines is counted once, together */
+      return { hw: true, got: v !== "Yes" ? "" : one ? (/^\d+$/.test(a.qty || "") ? a.qty : "") : same ? parseInt(r.qty, 10) || "" : "", need: one && a ? a.need : 0, pass: v === "Yes", fail: v === "No", na: v === "N/A", loaded: !!(hwRep && hwRep.loaded === true && v === "Yes"), by: v ? rep.by : "", why: "missing", extra: a ? [a.qty && !one && !same ? "counted " + a.qty + " of " + a.need + " in all" : a.qty && !/^\d+$/.test(a.qty) ? "qty " + a.qty : "", a.keyNo ? "key # " + a.keyNo : "", (a.photos || []).length ? "photo" : ""].filter(Boolean).join(" ") : "" }; });
     var loose = (job.parts || []).map(function (r) { return { id: r.id, part: r.num, room: (multi ? "L" + (r.load || 1) + " " : "") + (r.room || ""), size: r.name || "", qty: r.qty || 1 }; });
     section("LOOSE PARTS", loose, loose.length + " line" + (loose.length === 1 ? "" : "s") + (pcs ? " · " + pcs + " pieces" : ""), function (r) { return st(r.id); });
     var cabs = job.cabinets || [];
     /* checked at QC but not on the office list */
     var known = {}; rows.forEach(function (r) { known[r.id] = 1; }); var extra = Object.keys(S.items).filter(function (k) { return !known[k]; }).map(function (k) { var s = S.items[k]; return { id: k, part: [s.num, s.name].filter(Boolean).join(" "), room: s.room || "", size: "", qty: "" }; });
     section("ADDED AT QC (NOT ON THE LIST)", extra, extra.length + " line" + (extra.length === 1 ? "" : "s"), function (r) { return st(r.id); });
+    /* the standard hardware questions of the Sign off page: what is in the box, or missing. N/A ones go in one line. */
+    Object.keys(S.loadQ || {}).forEach(function (l) { var q = S.loadQ[l], std = q.std || []; if (!std.length) return; var rows2 = std.filter(function (x) { return x.val === "Yes" || x.val === "No"; }), na = std.filter(function (x) { return x.val === "N/A"; }).map(function (x) { return x.name; });
+      section("STANDARD HARDWARE" + (multi ? " - LOAD " + l : ""), rows2.map(function (x) { return { part: x.name, room: "", size: "", qty: "", x: x }; }), "asked at sign off · " + rows2.length + " of " + std.length + " needed", function (r) { return { hw: true, pass: r.x.val === "Yes", fail: r.x.val === "No", why: "missing", by: q.by === "(this report)" ? rep.by : q.by, extra: [r.x.keyNo ? (/key/i.test(r.x.name) ? "key # " : "") + r.x.keyNo : "", (r.x.photos || []).length ? "photo" : ""].filter(Boolean).join(" ") }; });
+      if (na.length) { if (y - 24 < M + 14) newPage(); lines("Standard hardware" + (multi ? ", load " + l : "") + " not needed (N/A): " + na.join(", "), F, 7.5, CW, 2).forEach(function (t, i) { text(t, M, y - 2 - i * 9, 7.5, F, grey); }); y -= 24; } });
     tail(cabs.length ? "HARDWARE AND LOOSE PARTS" : "");
     if (cabs.length) {
       newPage("cab");
@@ -210,10 +222,13 @@
     var q = CW / 12, info = [["CUSTOMER", cust, 0, 3.2], ["PROJECT", proj, 3.3, 5.1], ["QC DONE BY", rep.by, 8.6, 3.3]].filter(function (r) { return r[1]; }), deep = 1;
     info.forEach(function (r) { text(r[0], M + r[2] * q, y, 7, FB, grey); var ls = wrap(r[1], FB, 12, r[3] * q).slice(0, 2); deep = Math.max(deep, ls.length); ls.forEach(function (l, n) { text(l, M + r[2] * q, y - 15 - n * 14, 12, FB); }); });
     y -= 15 + deep * 14 + 6;
+    var short = items.filter(function (i) { return i.pass && i.need && i.count !== "" && i.count != null && +i.count < i.need; }).length + (rep.hw ? rep.hw.items.filter(function (x) { return x.val === "Yes" && x.need && x.qty && +x.qty < x.need; }).length : 0);
+    var cntT = function (need, got) { return got === "" || got == null ? "" : !need ? "qty " + got : got + " of " + need + (+got > need ? " (" + (got - need) + " extra)" : +got < need ? " (" + (need - got) + " short)" : ""); };
+    var gone = (rep.hw ? rep.hw.items : []).concat((rep.loadQ || []).reduce(function (a, l) { return a.concat(l.std || []); }, [])).filter(function (x) { return x.val === "No"; }).length;
     /* result bar */
     var allOk = !fails.length, cabs = items.filter(function (i) { return !isPart(i); }), parts = items.filter(isPart), loaded = pals.filter(function (p) { return p.loaded; }).length;
     var bw = 168; rect(M, y - 46, CW, 46, soft, line); rect(M, y - 46, bw, 46, items.length ? (allOk ? green : red) : grey);
-    text(!items.length ? "NO ITEMS" : allOk ? "ALL PASSED" : fails.length + " FAILED", M + 14, y - 23, 16, FB, white); text(!items.length ? "in this report" : allOk ? count(items.length, "item") + " checked" : (items.length - fails.length) + " of " + items.length + " items passed", M + 14, y - 37, 8.5, F, white);
+    text(!items.length ? "NO ITEMS" : allOk ? "ALL PASSED" : fails.length + " FAILED", M + 14, y - 23, 16, FB, white); text(!items.length ? "in this report" : allOk ? count(items.length, "item") + " checked" + (short ? " · " + short + " short" : "") + (gone ? " · " + gone + " missing" : "") : (items.length - fails.length) + " of " + items.length + " items passed", M + 14, y - 37, 8.5, F, white);
     [[pals.length, "pallet" + (pals.length === 1 ? "" : "s")], [cabs.length, "cabinet" + (cabs.length === 1 ? "" : "s")], [parts.length, "loose part" + (parts.length === 1 ? "" : "s")], [loaded + " of " + pals.length, "pallets loaded"]].forEach(function (s, n) { var x = M + bw + 16 + n * ((CW - bw - 10) / 4); text(String(s[0]), x, y - 22, 15, FB); text(s[1], x, y - 36, 8.5, F, grey); });
     y -= 72;
 
@@ -230,6 +245,7 @@
       var plain = arr.every(function (i) { return !i.name && !i.room; }), wide = arr.reduce(function (m, i) { return Math.max(m, wd(i.num, 10.5, FB)); }, 0) + 26, col = plain ? Math.max(1, Math.min(6, Math.floor((CW - 24) / wide))) : 2, cw = (CW - 24) / col;
       for (var i = 0; i < arr.length; i += col) { need(18); arr.slice(i, i + col).forEach(function (a, n) { var x = M + 12 + n * cw; mark(x, y, a.pass !== false, 8); text(a.num, x + 14, y, 10.5, FB, a.pass === false ? red : ink);
         if (!plain) { var nx = x + 14 + Math.max(36, wd(a.num, 10.5, FB) + 8); var rm = a.room ? (a.name ? " · " : "") + a.room : "", rw = Math.min(wd(rm, 9), 90); rm = cut(rm, 9, F, 90); text(cut(a.name || "", 9, F, x + cw - nx - 8 - rw) + rm, nx, y, 9, F, grey); } }); y -= 16; } };
+    var counted = function (arr) { arr.filter(function (i) { return i.pass && i.need && cntT(i.need, i.count); }).forEach(function (i) { need(14); text(cut(label(i), 9.5, F, 330) + ": counted " + cntT(i.need, i.count), M + 12, y, 9.5, +i.count < i.need ? FB : F, +i.count < i.need ? red : ink); y -= 13; }); };
     if (pals.length) section("Pallets", "", 130);
     for (var pi = 0; pi < pals.length; pi++) { var pl = pals[pi], on = items.filter(function (i) { return i.pallet === pl.pallet; }); on.forEach(function (i) { used[i.key] = 1; });
       var sp = S.pallets && S.pallets[pl.pallet] || {}, old = (sp.keys || pl.keys || []).filter(function (k) { return !on.some(function (i) { return i.key === k; }); }).map(function (k) { return S.items && S.items[k] ? S.items[k].num : ""; }).filter(Boolean), bad = on.filter(function (i) { return i.pass === false; }).length;
@@ -239,22 +255,25 @@
       var small = on.every(function (i) { return !i.name && !i.room; }); need(Math.min(420, 30 + Math.ceil(on.length / (small ? 6 : 2)) * 16 + (ph2.length ? 130 : 0))); head();
       list(on.filter(function (i) { return !isPart(i); })); list(on.filter(isPart));
       if (old.length) wrap("Checked in an earlier report: " + old.join(", "), F, 9, CW - 24).forEach(function (l) { need(14); text(l, M + 12, y, 9, F, grey); y -= 13; });
+      counted(on);
       on.filter(function (i) { return i.comment && i.pass !== false; }).forEach(function (i) { wrap(i.num + ": " + i.comment, F, 9.5, CW - 24).forEach(function (l) { need(14); text(l, M + 12, y, 9.5, F); y -= 13; }); });
       y += 4; await photos(ph2, 94, function () { head(true); }); y -= 12; }
 
     /* ---- checked without a pallet ---- */
     var loose = items.filter(function (i) { return !used[i.key]; });
-    if (loose.length) { section("Checked without a pallet"); list(loose); var lp = []; loose.forEach(function (i) { if (i.pass !== false) (i.photos || []).forEach(function (p) { lp.push({ p: p, cap: label(i) }); }); (i.labelPhoto || []).forEach(function (p) { lp.push({ p: p, cap: "Label " + i.num }); }); }); y += 4; await photos(lp, 94); y -= 12; }
+    if (loose.length) { section("Checked without a pallet"); list(loose); counted(loose); var lp = []; loose.forEach(function (i) { if (i.pass !== false) (i.photos || []).forEach(function (p) { lp.push({ p: p, cap: label(i) }); }); (i.labelPhoto || []).forEach(function (p) { lp.push({ p: p, cap: "Label " + i.num }); }); }); y += 4; await photos(lp, 94); y -= 12; }
 
     /* ---- yes / no answers in two columns ---- */
     var answers = function (rows) { var cw = (CW - 20) / 2, half = Math.ceil(rows.length / 2);
       for (var i = 0; i < half; i++) { need(20); [rows[i], rows[i + half]].forEach(function (r, n) { if (!r) return; var x = M + n * (cw + 20), a = r[1] || "-", c = a === "Yes" ? green : a === "No" ? red : grey;
-          text(cut(r[0], 9.5, F, cw - 74), x + 4, y, 9.5, F); right(a, x + cw - 4, y, 9.5, FB, c); if (r[2]) text(cut(r[2], 8, F, cw - 8 - wd(r[0], 9.5) - 44), x + 12 + wd(cut(r[0], 9.5, F, cw - 74), 9.5), y, 8, F, grey); rule(y - 6, line, 0.5, x, x + cw); }); y -= 18; } y -= 4; };
+          text(cut(r[0], 9.5, F, cw - 74), x + 4, y, 9.5, F); right(a, x + cw - 4, y, 9.5, FB, c); if (r[2]) text(cut(r[2], 8, F, cw - 8 - wd(r[0], 9.5) - 44), x + 12 + wd(cut(r[0], 9.5, F, cw - 74), 9.5), y, 8, r[3] ? FB : F, r[3] ? red : grey); rule(y - 6, line, 0.5, x, x + cw); }); y -= 18; } y -= 4; };
     if (rep.hw) { var hw = rep.hw, sx = hw.special || {}, hp = []; section("Hardware", hw.loaded === true ? "Loaded for delivery" : "Not loaded yet" , 90);
-      answers(hw.items.map(function (x) { return [x.name, x.val, [x.qty ? "qty " + x.qty : "", x.keyNo ? "key # " + x.keyNo : ""].filter(Boolean).join(", ")]; }));
+      if (hw.items.length) answers(hw.items.map(function (x) { return [x.name, x.val, [cntT(x.need, x.qty), x.keyNo ? "key # " + x.keyNo : ""].filter(Boolean).join(", "), x.val === "Yes" && x.need && x.qty && +x.qty < x.need]; }));
       [["Special order part", sx.text], ["Note", hw.note]].forEach(function (r) { if (!r[1]) return; wrap(r[0] + ": " + r[1], F, 9.5, CW - 8).forEach(function (l) { need(14); text(l, M + 4, y, 9.5, F); y -= 13; }); });
       hw.items.forEach(function (x) { (x.photos || []).forEach(function (p) { hp.push({ p: p, cap: x.name }); }); }); (sx.photos || []).forEach(function (p) { hp.push({ p: p, cap: "Special order" }); }); (hw.extraPhotos || []).forEach(function (p) { hp.push({ p: p, cap: "Hardware" }); }); (hw.loadedPhotos || []).forEach(function (p) { hp.push({ p: p, cap: "On the truck" }); });
       await photos(hp, 94); y -= 10; }
+    for (var qi = 0; qi < (rep.loadQ || []).length; qi++) { var lq = rep.loadQ[qi], std = lq.std || [], sp2 = []; if (!std.length) continue; section("Standard hardware" + (multi ? " - Load " + lq.load : ""), std.some(function (x) { return x.val === "No"; }) ? "Something is missing" : "", 90);
+      answers(std.map(function (x) { return [x.name, x.val, x.keyNo ? (/key/i.test(x.name) ? "key # " : "") + x.keyNo : ""]; })); std.forEach(function (x) { (x.photos || []).forEach(function (p) { sp2.push({ p: p, cap: x.name }); }); }); await photos(sp2, 94); y -= 6; }
     if ((rep.loadQ || []).length) { section("Load checks"); var lr = [], lph = []; rep.loadQ.forEach(function (l) { var pre = multi ? "Load " + l.load + ": " : ""; lr.push([pre + "Hanging cleat / toe kick", l.cleat], [pre + "Installation print", l.print]); (l.printPhoto || []).forEach(function (p) { lph.push({ p: p, cap: pre + "Installation print" }); }); });
       answers(multi ? lr.filter(function (r, i) { return i % 2 === 0; }).concat(lr.filter(function (r, i) { return i % 2; })) : lr); await photos(lph, 94); y -= 2; }
 

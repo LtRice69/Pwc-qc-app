@@ -36,7 +36,7 @@ async function appMode(b, refusePdf) {
   await p.addInitScript(() => localStorage.setItem('pwc_api', 'https://script.google.com/macros/s/TESTQC/exec'));
   await p.goto('http://localhost:8476/qc.html'); await p.fill('#kw', '4321'); await p.click('#kwGo'); await p.waitForSelector('[data-job]');
   await p.evaluate(fill, 0); await p.waitForSelector('#send');
-  for (let i = 0; i < 12; i++) { const open = await p.evaluate(() => draft().loadQ.map((q, i) => (!q.cleat ? 'cl' + i : !q.print ? 'pr' + i : '')).filter(Boolean)); if (!open.length) break; await p.click('[data-seg="' + open[0] + '"] button >> nth=0'); }
+  for (let i = 0; i < 40; i++) { const open = await p.evaluate(() => draft().loadQ.map((q, i) => (q.std.some(x => !x.val) ? 'st' + i + '_' + q.std.findIndex(x => !x.val) : !q.cleat ? 'cl' + i : !q.print ? 'pr' + i : '')).filter(Boolean)); if (!open.length) break; await p.click('[data-seg="' + open[0] + '"] button >> nth=0'); }
   await p.fill('#by', 'ZZ'); await p.click('#send'); await p.waitForSelector('#sentDone'); if (refusePdf) { await p.waitForFunction(() => ST.outbox.length && ST.outbox[0].err); ok(!got.report, T + 'a refused PDF is tried again before the report goes without it'); for (let i = 0; i < 2; i++) await p.evaluate(() => flushOutbox('tap')); } await p.waitForFunction(() => !ST.outbox.length, null, { timeout: 15000 });
   ok(!!got.report, T + 'the report reached the QC script');
   const pdfs = got.photos.filter(x => /\.pdf$/.test(x.name));
@@ -60,8 +60,8 @@ async function flow(b, size, jobIx, native) {
   const hasList = await p.evaluate(i => !!ST.jobs[i].hasList && (ST.jobs[i].cabinets.length + ST.jobs[i].parts.length > 0), jobIx);
   await p.evaluate(fill, jobIx); await p.waitForSelector('#send');
   // each answer redraws the screen, so answer one question at a time
-  for (let i = 0; i < 12; i++) {
-    const open = await p.evaluate(() => draft().loadQ.map((q, i) => (!q.cleat ? 'cl' + i : !q.print ? 'pr' + i : '')).filter(Boolean));
+  for (let i = 0; i < 40; i++) {
+    const open = await p.evaluate(() => draft().loadQ.map((q, i) => (q.std.some(x => !x.val) ? 'st' + i + '_' + q.std.findIndex(x => !x.val) : !q.cleat ? 'cl' + i : !q.print ? 'pr' + i : '')).filter(Boolean));
     if (!open.length) break;
     await p.click('[data-seg="' + open[0] + '"] button >> nth=0');
   }

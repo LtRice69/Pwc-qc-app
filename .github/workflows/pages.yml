@@ -1,4 +1,4 @@
-# Puts www/ on GitHub Pages: the iPhone Home Screen version of the app.
+# Puts www/ on GitHub Pages: the iPhone Home Screen version of the app, and where the Android app gets its new screens (update.json).
 # One-time setup: repo Settings > Pages > Source: "GitHub Actions".
 name: Publish iPhone web app
 on:
@@ -16,15 +16,16 @@ jobs:
     environment: { name: github-pages, url: "${{ steps.dep.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - name: Version
-        run: |
-          echo "window.PWC_QC_BUILD = { version: \"1.0.${{ github.run_number }}\", repo: \"${{ github.repository }}\", web: true };" > www/build.js
-          echo "{ \"version\": \"1.0.${{ github.run_number }}\" }" > www/version.json
+        run: node scripts/version.js web
       - name: Lock the links with the setup code
         env:
           PWC_SETUP_CODE: ${{ secrets.PWC_SETUP_CODE }}
           PWC_SCHED_URL: ${{ secrets.PWC_SCHED_URL }}
         run: node scripts/make-setup.js
+      - name: List the files for the Android app
+        run: node scripts/make-update.js www
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: www }

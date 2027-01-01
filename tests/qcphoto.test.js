@@ -51,7 +51,7 @@ const demo = p => p.route('**/qc.html', async r => { const body = fs.readFileSyn
     // sign off: finger signature is needed
     await p.evaluate(() => { const d = draft(), pl = d.pallets[0]; pl.photos.push(d.items[1].photos[0]); pl.label = false; pl.truck = 'skip'; d.ack = true; persist(); go('sign'); });
     await p.waitForSelector('#sig');
-    for (let i = 0; i < 12; i++) { const open = await p.evaluate(() => draft().loadQ.map((q, i) => (!q.cleat ? 'cl' + i : !q.print ? 'pr' + i : '')).filter(Boolean)); if (!open.length) break; await p.click('[data-seg="' + open[0] + '"] button >> nth=0'); }
+    for (let i = 0; i < 40; i++) { const open = await p.evaluate(() => draft().loadQ.map((q, i) => (q.std.some(x => !x.val) ? 'st' + i + '_' + q.std.findIndex(x => !x.val) : !q.cleat ? 'cl' + i : !q.print ? 'pr' + i : '')).filter(Boolean)); if (!open.length) break; await p.click('[data-seg="' + open[0] + '"] button >> nth=0'); }
     await p.fill('#by', 'ZZ'); await p.click('#send'); await p.waitForSelector('.toast, #toast');
     ok(await p.evaluate(() => ST.screen === 'sign' && !ST.outbox.length), 'Send is held back until the form is signed');
     const box = await (await p.$('#sig')).boundingBox(); await p.evaluate(() => document.getElementById('sig').scrollIntoView({ block: 'center' }));

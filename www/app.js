@@ -950,13 +950,28 @@
 
   window.addEventListener('online', function () { setOnline(true); refresh(true); qcSend(); });
   window.addEventListener('offline', function () { setOnline(false); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(true); checkUpdate(); qcSend(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { if (openNew(60000)) return; refresh(true); checkUpdate(); qcSend(); } });
   setInterval(function () { if (!document.hidden) refresh(true); }, REFRESH_MS);
 
   /* ---------- updates ---------- */
   function newer(a, b) { a = String(a).split('.').map(Number); b = String(b).split('.').map(Number); for (var i = 0; i < Math.max(a.length, b.length); i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); } return false; }
-  function checkUpdate() {
-    if (S.upd || !navigator.onLine) return;
+  var UPD = IN_APK && window.Capacitor.Plugins && window.Capacitor.Plugins.PwcUpdate;
+  /* opens downloaded screens when nobody is in the middle of something (they also open at the next start) */
+  function openNew(idle) {
+    if (!UPD || !S.upd || S.updUrl || !$('#sheet').hidden || S.tab === 'draft' || document.hidden || document.querySelector('iframe')) return false;
+    if (Date.now() - lastUse < idle) return false;
+    UPD.apply().catch(function () { S.upd = ''; draw(); }); return true;
+  }
+  function checkUpdate(viaInstall) {
+    if (S.updUrl || (S.upd && !UPD) || !navigator.onLine) return;
+    if (UPD && !viaInstall) {
+      /* new screens come down by themselves; only a change in the app itself needs an install */
+      UPD.check().then(function (r) {
+        if (r && r.install) checkUpdate(true);
+        else if (r && r.ready && S.upd !== r.ready) { S.upd = r.ready; if ($('#sheet').hidden) draw(); }
+      }).catch(function () { /* offline: try later */ });
+      return;
+    }
     if (IN_APK) {
       /* APK: newest GitHub Release of this repo carries the APK (same as the QC tablets) */
       if (!BUILD.repo) return;
@@ -971,6 +986,7 @@
     }).catch(function () { /* offline: try later */ });
   }
   function doUpdate() {
+    if (!S.updUrl && UPD) { UPD.apply().catch(function () { S.upd = ''; draw(); }); return; }
     if (!S.updUrl) { location.reload(); return; }
     var L = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AppLauncher;
     if (L) L.openUrl({ url: S.updUrl }).catch(function () { window.open(S.updUrl, '_blank'); }); else window.open(S.updUrl, '_blank');
@@ -992,6 +1008,7 @@
     if (S.boot && S.boot.today) { var t = String(S.boot.today).slice(0, 10); if (S.day !== t) { S.day = S.schedDay = t; S.month = t.slice(0, 7); S.range = null; refresh(true); } }
     if (!S.me && S.boot) pickPerson();
   });
+  if (UPD) { UPD.ok({ version: APP_VER }).catch(function () { /* nothing on trial */ }); setInterval(function () { openNew(300000); }, 60000); setInterval(function () { checkUpdate(); }, 1800000); }
   checkUpdate(); qcSend(); setInterval(qcSend, 60000);
   window.__pwcShop = { S: S, ver: APP_VER };
 })();

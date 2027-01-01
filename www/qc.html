@@ -91,6 +91,10 @@ label.li{cursor:pointer}
 .ph .x{position:absolute;top:0;right:0;width:36px;height:36px;border-radius:0 0 0 12px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:18px;line-height:36px;cursor:pointer;padding:0}
 .bigph{display:block;max-width:100%;max-height:62vh;margin:0 auto 12px;border-radius:8px}
 .need button{display:block;width:100%;text-align:left;min-height:44px;padding:6px 0;border:0;border-top:1px solid currentColor;background:none;color:inherit;font:600 15px var(--sans);cursor:pointer}
+.cnt{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}
+.cnt input[type=text]{width:84px;max-width:84px;margin:0}
+.cnt.miss input{outline:2px solid var(--bad);outline-offset:2px}
+.licnt{padding:0 12px 8px}
 .hwrow.miss{outline:2px solid var(--bad);outline-offset:4px;border-radius:6px}
 .danger{color:var(--bad)}
 .ph .w{position:absolute;left:0;right:0;bottom:0;font-size:12px;font-weight:600;background:var(--warn);color:#fff;text-align:center;padding:1px}
@@ -177,7 +181,17 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const fmtT = t => { const d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate() + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const roomT = r => /^room\b/i.test(r || "") ? r : "Room " + (r || "-");   // "Room 201" is not shown as "Room Room 201"
-const STD_HW = ["Grommet", "Brackets", "Shelf Clip", "Extra Key", "Alum. Counter Support", "Screw For Alum Angle To Counter-Top", "Extra Feet", "Leg Adjustment Tool", "Extra Toe Clip", "Biscuit Joint", "Field Seam Kit", "Aluminum Angle"];
+const STD_HW = ["Grommet", "Brackets", "Shelf Clip", "Extra Key", "Alum. Counter Support", "Screw For Alum Angle To Counter-Top", "Extra Feet", "Leg Adjustment Tool", "Extra Toe Clip", "Biscuit Joint", "Field Seam Kit", "Aluminum Angle", "Special Order Part"];   /* asked on the Sign off page, once per load */
+const stdNew = () => STD_HW.map(n => ({ name: n, val: "", photos: [], keyNo: "" }));
+const nmKey = v => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+/* how many the packing list asks for on a hardware line (0 = the list has no quantity) */
+const hwNeed = (j, name) => ((j.sheet && j.sheet.hw) || []).filter(r => nmKey((r.part || "") + (r.size || "")) === nmKey(name)).reduce((a, r) => a + (parseInt(r.qty, 10) || 0), 0);
+/* counting box: "Need 24", a number, and one tap for all of them. More than the list is fine, less shows red. */
+const cntNote = (need, got) => got === "" || got == null ? "" : +got === need ? `<span class="ok">✔ all ${need}</span>` : +got > need ? `<span class="ok">✔ ${got - need} extra</span>` : `<span class="bad">${need - got} short</span>`;
+const cntBox = (id, need, got, what) => `<div class="cnt"><b>Need ${need}</b><label class="sub" for="${id}">Counted</label><input type="text" inputmode="numeric" maxlength="6" id="${id}" value="${esc(got == null ? "" : got)}" aria-label="${esc(what)}: how many did you count"><button type="button" class="btn small" data-cntall="${id}">All ${need}</button><span class="cntn">${cntNote(need, got)}</span></div>`;
+function wireCnt(root, id, need, on) { const i = $(id); if (!i) return; const b = root.querySelector(`[data-cntall="${id}"]`);
+  const set = v => { const c = i.closest(".cnt"); c.querySelector(".cntn").innerHTML = cntNote(need, v); const h = i.closest(".hwrow"); if (h && v) h.classList.remove("miss"); on(v); };
+  i.oninput = () => { const v = i.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""); if (v !== i.value) i.value = v; set(v); }; b.onclick = () => { i.value = need; set(String(need)); }; }
 
 /* ---------- storage: IndexedDB (falls back to memory) ---------- */
 const PRACTICE = !!(window.PWC_QC_CONFIG && window.PWC_QC_CONFIG.practice);   /* the real app with sample jobs (qc.html?practice=1): its own storage, nothing is sent */
@@ -206,7 +220,7 @@ function demoJobs() {
     { name: "W.B. Olson - Campbell Laundry", hasList: false, loads: 1, cabinets: [], parts: [], hardware: [] },
     { name: "Manusos - Mundelein Phase 2", hasList: true, loads: 1, hwFrom: "Hardware Picture List",
       cabinets: [cab("B1", "Base 2-door 36\"", "Lobby"), cab("B2", "Base 2-door 36\"", "Lobby"), cab("RC1", "Reception counter", "Lobby")],
-      parts: [prt("TP1", "Transaction top 72\"", "Lobby")], hardware: ["Grommet 3\" silver", "Keyboard tray"] }
+      parts: [prt("TP1", "Transaction top 72\"", "Lobby")], hardware: ["Grommet 3\" silver", "Keyboard tray"], sheet: { hw: [{ part: "Grommet", size: "3\" silver", qty: "24" }, { part: "Keyboard tray", size: "", qty: "2" }] } }
   ];
 }
 function demoServerStart() {   /* one report "sent yesterday" so the lists show real status */
@@ -245,7 +259,7 @@ function eachPhoto(rep, cb) {
   (rep.items || []).forEach(it => { (it.photos || []).forEach((p, i) => cb(p, `${it.pallet ? it.pallet + "_" : ""}${it.num}_${i + 1}.jpg`)); (it.labelPhoto || []).forEach((p, i) => cb(p, `${it.num}_label_${i + 1}.jpg`)); });
   (rep.pallets || []).forEach(pl => { (pl.photos || []).forEach((p, i) => cb(p, `${pl.pallet}_pallet_${i + 1}.jpg`)); (pl.loadPhotos || []).forEach((p, i) => cb(p, `${pl.pallet}_truck_${i + 1}.jpg`)); });
   if (rep.hw) { rep.hw.items.forEach(x => (x.photos || []).forEach((p, i) => cb(p, `HW_${x.name}_${i + 1}.jpg`))); (rep.hw.special.photos || []).forEach((p, i) => cb(p, `HW_special_${i + 1}.jpg`)); (rep.hw.loadedPhotos || []).forEach((p, i) => cb(p, `HW_truck_${i + 1}.jpg`)); (rep.hw.extraPhotos || []).forEach((p, i) => cb(p, `HW_extra_${i + 1}.jpg`)); }
-  (rep.loadQ || []).forEach(q => (q.printPhoto || []).forEach((p, i) => cb(p, `Load${q.load}_install_print_${i + 1}.jpg`)));
+  (rep.loadQ || []).forEach(q => { (q.printPhoto || []).forEach((p, i) => cb(p, `Load${q.load}_install_print_${i + 1}.jpg`)); (q.std || []).forEach(x => (x.photos || []).forEach((p, i) => cb(p, `Load${q.load}_HW_${x.name}_${i + 1}.jpg`))); });
 }
 /* app: POST to the Shop Schedule link. e.server = the office answered no, e.pin = this tablet must enter the PIN again, neither = no connection */
 const apiLink = () => { try { return localStorage.getItem("pwc_api") || ""; } catch (e) { return ""; } };
@@ -269,17 +283,16 @@ async function liveCall(what, arg) {
   if (what === "reports") { const r = await call("qcReports", key, arg.job); return r.reports || []; }
   if (what === "send") {
     const list = []; eachPhoto(arg, (p, name) => { p.name = p.name || name.replace(/[\\/:*?"<>|]+/g, "_"); if (p.data && !p.file) list.push(p); });
-    let n = 0; for (const p of list) { const r = await call("qcPhoto", key, arg.id, p.name, p.data, arg.job); p.file = r.file; p.data = ""; n++; persist(); ST.prog = n < list.length ? `${n + 1} of ${list.length}` : ""; if (!SEND) drawTag(); }
-    /* the two PDFs go up the same way as a photo; a PDF the office refuses 3 times no longer holds the report back (the office PC makes its own QC PDF) */
-    const D = ST.docs.find(x => x.id === arg.id);
+    /* the two PDFs go up first (people look for them first), the same way as a photo; a PDF the office refuses 3 times no longer holds the report back (the office PC makes its own QC PDF) */
+    const D = ST.docs.find(x => x.id === arg.id); let again = null;
     if (D) {
-      let again = null;
       for (const f of D.files) { if (f.file || f.refused) continue;
         try { const r = await call("qcPhoto", key, arg.id, f.name, "data:application/pdf;base64," + f.b64, arg.job); f.file = r.file; }
         catch (e) { if (!e.server || e.pin) throw e; f.tries = (f.tries || 0) + 1; if (f.tries >= 3) f.refused = e.message; else again = e; }
         await saveDocs(); }
-      if (again) throw again;
     }
+    let n = 0; for (const p of list) { const r = await call("qcPhoto", key, arg.id, p.name, p.data, arg.job); p.file = r.file; p.data = ""; n++; persist(); ST.prog = n < list.length ? `${n + 1} of ${list.length}` : ""; if (!SEND) drawTag(); }
+    if (again) throw again;
     const slim = JSON.parse(JSON.stringify(arg)); eachPhoto(slim, p => { delete p.data; }); for (const k of ["sig", "err", "tries", "nextT"]) delete slim[k];   /* the signature is in the QC report PDF */
     slim.docs = D ? D.files.filter(f => f.file).map(f => ({ kind: f.kind, name: f.name, file: f.file })) : [];
     await call("qcSubmit", key, slim); arg.slim = slim; return { ok: true, photos: n };
@@ -296,7 +309,7 @@ function statusFrom(reports) {
     for (const it of r.items || []) {
       const s = items[it.key] || (items[it.key] = { checks: [], passCount: 0, last: null, loaded: false, manual: !!it.manual, num: it.num, name: it.name, room: it.room, kind: it.kind, failedOnce: null, pallet: "" });
       s.checks.push({ t: r.t, by: r.by, pass: it.pass, comment: it.comment, pallet: it.pallet });
-      if (it.pass) s.passCount++; else s.failedOnce = s.failedOnce || { t: r.t, by: r.by, comment: it.comment };
+      if (it.count != null && it.count !== "") s.count = it.count; if (it.pass) s.passCount++; else s.failedOnce = s.failedOnce || { t: r.t, by: r.by, comment: it.comment };
       s.last = { t: r.t, by: r.by, pass: it.pass, comment: it.comment, pallet: it.pallet };
       if (it.pallet) { s.pallet = it.pallet; const p = P(it.pallet); if (!p.keys.includes(it.key)) p.keys.push(it.key); }
     }
@@ -307,7 +320,7 @@ function statusFrom(reports) {
       if (q.loaded) { p.loaded = true; p.loadPhotos += (q.loadPhotos || []).length; for (const k of q.loadKeys || []) if (items[k]) items[k].loaded = true; }
     }
     if (r.hw) hwDone[r.hw.load || 1] = { by: r.by, t: r.t, loaded: r.hw.loaded === true };
-    for (const q of r.loadQ || []) loadQ[q.load] = { cleat: q.cleat, print: q.print, by: r.by, t: r.t, hasPhoto: !!(q.printPhoto || []).length };
+    for (const q of r.loadQ || []) loadQ[q.load] = { cleat: q.cleat, print: q.print, std: q.std || null, by: r.by, t: r.t, hasPhoto: !!(q.printPhoto || []).length };
   }
   for (const k in items) { const s = items[k]; if (s.pallet) for (const n in pallets) if (n !== s.pallet) pallets[n].keys = pallets[n].keys.filter(x => x !== k); }
   return { items, pallets, loadQ, hwDone, reports: sorted.length, lastT: sorted.length ? sorted[sorted.length - 1].t : 0, lastBy: sorted.length ? sorted[sorted.length - 1].by : "" };
@@ -481,7 +494,7 @@ function wireSeg(root, name, on) { const g = root.querySelector(`[data-seg="${na
 
 /* ---------- navigation: back in the top bar, at the bottom, and the tablet's own back key ---------- */
 const PARENT = { job: "jobs", pallet: "job", palpick: "pallet", item: null, pick: "job", hw: "job", sign: "job", loadpal: "pallet" };
-const formStr = () => ST.form ? JSON.stringify([ST.form.pass, ST.form.comment, ST.form.pallet, ST.form.photos.map(p => p.id + (p.marked || "")), (ST.form.labelPhoto || []).map(p => p.id)]) : "";
+const formStr = () => ST.form ? JSON.stringify([ST.form.pass, ST.form.count || "", ST.form.comment, ST.form.pallet, ST.form.photos.map(p => p.id + (p.marked || "")), (ST.form.labelPhoto || []).map(p => p.id)]) : "";
 function leaveForm(go2) {   /* an item that was changed but not saved: ask first */
   if (ST.screen !== "item" || !ST.form || formStr() === ST.formWas) return go2();
   sheet(`<h2 style="margin-top:0">Save ${esc(ST.form.num)}?</h2><p class="sub">You changed this item and did not save it.</p><div class="row"><button class="btn primary" id="lfSave">Save</button><button class="btn danger" id="lfNo">Leave without saving</button><button class="btn" data-close>Stay here</button></div>`, sh => {
@@ -573,7 +586,7 @@ function scrJobs(app) {
   app.querySelectorAll("[data-job]").forEach(b => b.onclick = () => openJob(b.dataset.job));
   app.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => { ST.sent = b.dataset.doc; go("sent"); });
   if ($("chgLink")) $("chgLink").onclick = e => { e.preventDefault(); go("key"); };
-  if ($("chkUp")) $("chkUp").onclick = e => { e.preventDefault(); toast("Checking…"); checkAppUpdate(); };
+  if ($("chkUp")) $("chkUp").onclick = e => { e.preventDefault(); toast("Checking…"); checkAppUpdate(true); };
   $("jobQ").oninput = e => { ST.search = e.target.value; const pos = e.target.selectionStart; scrJobs(app); const n = $("jobQ"); n.focus(); n.setSelectionRange(pos, pos); };
   $("refresh").onclick = async () => { if (await loadLists()) toast("Lists updated."); };
   if ($("allJobs")) $("allJobs").onclick = () => { ST.allJobs = true; loadLists(); };
@@ -613,7 +626,7 @@ function scrJob(app) {
     <div class="sub" style="margin-top:8px">Not on a pallet yet: ${plural(loose.filter(i => i.kind === "cab").length, "cabinet")} · ${plural(loose.filter(i => i.kind === "part").length, "part")}</div>
     </div><div><h2>Other</h2>
     <div class="list">
-      <button class="li" id="goHw"><span class="mark">🔩</span><span class="t"><b>Hardware check list${multi ? ` · Load ${L}` : ""}</b><span>${S0hw ? `<span class="ok">✔ Done</span> by ${esc(S0hw.by)} ${fmtT(S0hw.t)}${S0hw.loaded ? " · shipped" : ""} - once per load` : (j.hardware.length ? `from ${esc(j.hwFrom || "Hardware Picture List")} · ${plural(j.hardware.length, "item")}` : "no Hardware Picture List - standard 12 items")}${!hwEmpty(d.hw) ? (d.hw.items.some(x => !x.val) ? " · <span class='warn'>started</span>" : " · <span class='ok'>filled in</span>") : ""}</span></span><span class="pill ${S0hw ? "ok" : "acc"}">${S0hw ? "Done" : "Open"}</span></button>
+      <button class="li" id="goHw"><span class="mark">🔩</span><span class="t"><b>Hardware check list${multi ? ` · Load ${L}` : ""}</b><span>${S0hw ? `<span class="ok">✔ Done</span> by ${esc(S0hw.by)} ${fmtT(S0hw.t)}${S0hw.loaded ? " · shipped" : ""} - once per load` : (j.hardware.length ? `from ${esc(j.hwFrom || "Hardware Picture List")} · ${plural(j.hardware.length, "item")}` : "no Hardware Picture List - the standard list is on the Sign off page")}${!hwEmpty(d.hw) ? (d.hw.items.some(x => !x.val) ? " · <span class='warn'>started</span>" : " · <span class='ok'>filled in</span>") : ""}</span></span><span class="pill ${S0hw ? "ok" : "acc"}">${S0hw ? "Done" : "Open"}</span></button>
       <button class="li" id="goPick"><span class="mark">✓</span><span class="t"><b>Single check / re-check</b><span>Find one cabinet or part, e.g. to re-check a failed one</span></span><span class="pill acc">Open</span></button>
     </div>
     <h2>Hanging cleat / toe kick and installation print${multi ? ` · Load ${L}` : ""}</h2>
@@ -636,6 +649,8 @@ function draftList(j, d) {
   const r2 = rows.filter(Boolean); return r2.length ? `<div class="list">${r2.join("")}</div>` : `<div class="card mute">Nothing yet. Tap <b>+ Start new pallet</b>.</div>`;
 }
 
+/* a passed line with more than 1 on the packing list must be counted */
+const needCnt = (di, j) => { const q = (itemById(j, di.key) || {}).qty || 1; return q > 1 && di.pass === true && !di.photoOnly ? q : 0; };
 /* 3. Pallet - everything ticked counts as passed; tap an item only to mark it failed */
 function scrPallet(app) {
   const j = job(), S = liveStatus(j), name = ST.pallet, P = S.pallets[name] || { keys: [], photos: 0, load: ST.load };
@@ -648,13 +663,14 @@ function scrPallet(app) {
   const redraw = () => { for (const k in tmpPh) if (tmpPh[k].length) { const it = itemById(j, k) || {}, s = S.items[k] || {}, last = s.last || {};
       dIt.push({ kind: it.kind || s.kind || "cab", key: k, num: it.num || s.num || k, name: it.name || s.name || "", room: it.room || s.room || "", load: it.load || P.load || ST.load, manual: !!s.manual, recheck: true, photoOnly: true, pallet: name, photos: tmpPh[k], labelPhoto: [], comment: last.pass === false ? (last.comment || "") : "", pass: last.pass !== false }); }
     persist(); scrPallet(app); };
+  const cntOf = r => { const di = dIt.find(x => x.key === r.k); return di && needCnt(di, j) ? di : null; };
   const labelVal = dp && dp.label != null ? (dp.label ? "Yes" : "No") : P.label != null ? (P.label ? "Yes" : "No") : "";
   const palNew = dp && !sentBefore(j).pallets[name];   /* started in this report, never sent */
   const sentPh = P.photos - (dp ? dp.photos.length : 0);
   app.innerHTML = `${outboxBanner()}<h1>Pallet <span class="tag" style="font-size:20px">${esc(name)}</span></h1><div class="sub">${esc(j.name)}${(j.loads || 1) > 1 ? " · Load " + P.load : ""}${P.loaded ? " · 🚚 loaded" : ""}</div>
     <div class="cols"><div><h2>On this pallet <span class="sub">${plural(rows.length, "item")}${bad ? ` · <span class="bad">${bad} failed</span>` : ""}</span></h2>
     <div class="sub" style="margin-bottom:6px">All count as passed. Tap one only if something is wrong. 📷 takes a picture of that item.</div>
-    <div class="list">${rows.map(r => `<div class="lirow"><button class="li" data-qc="${esc(r.k)}"><span class="mark ${r.st.cls}">${r.st.mark}</span><span class="tag" style="min-width:52px">${esc(r.it.num)}</span><span class="t"><b>${esc(r.it.name || "")}</b><span>${esc(r.it.room || "")}${(r.it.qty || 1) > 1 ? ` · Qty ${r.it.qty}` : ""}${r.st.failed ? ` · ${esc(r.st.s.last.comment || "")}` : ""}</span></span><span class="pill ${r.st.failed ? "bad" : r.st.loaded ? "info" : "ok"}">${r.st.failed ? "failed" : r.st.loaded ? "loaded" : "passed"}</span></button>${rowCam(rowPh(r), r.it.num + " " + (r.it.name || ""))}</div>`).join("") || `<div class="li mute" style="cursor:default">Nothing on this pallet yet.</div>`}</div>
+    <div class="list">${rows.map((r, i) => `<div class="lirow"><button class="li" data-qc="${esc(r.k)}"><span class="mark ${r.st.cls}">${r.st.mark}</span><span class="tag" style="min-width:52px">${esc(r.it.num)}</span><span class="t"><b>${esc(r.it.name || "")}</b><span>${esc(r.it.room || "")}${(r.it.qty || 1) > 1 ? ` · Qty ${r.it.qty}` : ""}${r.st.failed ? ` · ${esc(r.st.s.last.comment || "")}` : ""}</span></span><span class="pill ${r.st.failed ? "bad" : r.st.loaded ? "info" : "ok"}">${r.st.failed ? "failed" : r.st.loaded ? "loaded" : "passed"}</span></button>${rowCam(rowPh(r), r.it.num + " " + (r.it.name || ""))}</div>${cntOf(r) ? `<div class="licnt">${cntBox("ct" + i, needCnt(cntOf(r), j), cntOf(r).count, r.it.num)}</div>` : ""}`).join("") || `<div class="li mute" style="cursor:default">Nothing on this pallet yet.</div>`}</div>
     <button class="btn" style="margin-top:10px" id="addTo">+ Add items to this pallet</button>
     </div><div><h2>Pallet photos <span class="sub">(required)</span></h2>
     ${sentPh > 0 ? `<div class="sub">${plural(sentPh, "photo")} sent before.</div>` : ""}
@@ -666,6 +682,7 @@ function scrPallet(app) {
     <button class="btn primary big" id="nextPal">+ Start next pallet (${esc(nextPalletName(j))})</button>
     ${bottomBack()}`;
   app.querySelectorAll("[data-qc]").forEach(b => b.onclick = () => { const it = itemById(j, b.dataset.qc); if (!it) return toast("This item isn't on the list any more."); ST.queue = null; startForm(it, name); });
+  rows.forEach((r, i) => { const di = cntOf(r); if (di) wireCnt(app, "ct" + i, needCnt(di, j), v => { di.count = v; di.need = needCnt(di, j); persist(); }); });
   if ($("delPal")) $("delPal").onclick = () => { const rm = () => { const d = draft(); d.pallets = d.pallets.filter(p => p !== dp); d.items = d.items.filter(x => x.pallet !== name); persist(); ST.pallet = null; toast(`${name} deleted.`); go("job", true); }; if (!palUsed(dp)) rm(); else ask(`Delete pallet ${name}?`, "Its items go back to \"not on a pallet yet\" and its photos in this report are removed.", "Delete pallet", rm); };
   $("addTo").onclick = () => { ST.sel = new Set(); go("palpick"); };
   $("nextPal").onclick = () => { const dp2 = draft().pallets.find(x => x.pallet === name); if (rows.length && !(P.photos || (dp2 && dp2.photos.length))) toast(`Remember: ${name} still needs a pallet photo before Send.`, 3500); const n = nextPalletName(j); draftPallet(n, P.load); persist(); ST.pallet = n; ST.sel = new Set(); go("palpick"); };
@@ -733,6 +750,7 @@ function scrItem(app) {
     <label class="f">Pallet</label>${inRun ? `<div class="chips"><span class="chip on">${esc(F.pallet)}</span></div>` : `<div class="chips">${pals.map(p => `<button class="chip ${F.pallet === p ? "on" : ""}" data-pal="${esc(p)}">${esc(p)}</button>`).join("")}<button class="chip" id="newPalI">+ New pallet</button></div>`}
     <label class="f">Pass QC</label>${seg("pass", F.pass === true ? "Yes" : F.pass === false ? "No" : "", ["Yes", "No"], { Yes: "yes", No: "no" })}
     ${F.pass === false ? `<div class="banner bad">QC failed. The office sees it as soon as this report is sent. It stays off the truck.</div>` : ""}
+    ${needCnt(F, j) ? `<label class="f">How many did you count?</label>${cntBox("ctF", needCnt(F, j), F.count, F.num)}` : ""}
     <label class="f" for="cmt">Comment${F.pass === false ? " - what's wrong? (required)" : ""}</label>${F.pass === false ? `<div class="chips" style="margin-bottom:8px">${WHY.map(w => `<button type="button" class="chip why ${F.comment.split(", ").includes(w) ? "on" : ""}" data-why="${w}">${w}</button>`).join("")}</div>` : ""}<textarea id="cmt" placeholder="${F.pass === false ? "The office sees this" : "Optional"}">${esc(F.comment)}</textarea>
     <label class="f">Photos <span class="sub">${F.pass === false ? "(take one, then circle the problem with your finger)" : "(optional - the pallet photo is what's required)"}</span></label>${photoBlock(F.photos, "Item photo")}
     ${!isCab ? `<label class="f">Part label photo <span class="sub">(optional)</span></label>${photoBlock(F.labelPhoto, "Label photo")}` : ""}
@@ -743,6 +761,7 @@ function scrItem(app) {
   if ($("newPalI")) $("newPalI").onclick = () => { F.pallet = nextPalletName(j); draftPallet(F.pallet, F.load); persist(); redraw(); toast(`New pallet ${F.pallet}`); };
   wirePhotos(app, redraw, F.pass === false ? F.photos : null);
   $("cmt").oninput = e => F.comment = e.target.value;
+  wireCnt(app, "ctF", needCnt(F, j), v => { F.count = v; F.need = needCnt(F, j); });
   wireSeg(app, "pass", v => { F.pass = v === "Yes"; redraw(); });
   if ($("skip")) $("skip").onclick = () => { ST.form = null; nextInQueue(); };
   if ($("takeOff")) $("takeOff").onclick = () => ask(`Take ${F.num} out of this report?`, "Use this when it was ticked by mistake. Its photos in this report are removed too.", "Take it out", () => { const pal = F.pallet; dropItem(F.key); ST.form = null; ST.queue = null; toast(`${F.num} taken out.`); if (ST.pallet && ST.pallet === pal) go("pallet", true); else go("job", true); });
@@ -788,28 +807,25 @@ function scrPick(app) {
 /* 5. Hardware */
 function scrHw(app) {
   const j = job(), d = draft();
-  if (!d.hw || (d.hw.load !== ST.load && hwEmpty(d.hw))) d.hw = { load: ST.load, items: (j.hardware.length ? j.hardware : STD_HW).map(n => ({ name: n, val: "", photos: [], keyNo: "" })), special: { text: "", photos: [] }, loaded: null, loadedPhotos: [], extraPhotos: [], note: "" };
-  const H = d.hw, redraw = () => scrHw(app);
-  app.innerHTML = `<h1>Hardware check${(j.loads || 1) > 1 ? ` · Load ${H.load}` : ""}</h1>${H.load !== ST.load ? `<div class="banner warn">This report already has the hardware of Load ${H.load}. Send it first, then check Load ${ST.load}.</div>` : ""}<div class="sub">${j.hardware.length ? "From this job's " + esc(j.hwFrom || "Hardware Picture List") : "No Hardware Picture List for this job - standard 12 items"}</div>
-    ${H.items.some(x => !x.val) ? `<button class="btn" id="hwRest" style="margin-top:10px">Mark the ${H.items.filter(x => !x.val).length} not answered as N/A</button>` : ""}<div class="card"><div class="hwgrid">${H.items.map((x, i) => `<div class="hwrow ${ST.hwMiss && !x.val ? "miss" : ""}"><div><b>${esc(x.name)}</b>${x.custom ? ` <span class="pill">added</span>` : ""}</div>${seg("hw" + i, x.val, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}
-      <div class="ex">${x.val === "Yes" ? `<label class="f" for="hq${i}" style="margin-top:0">Qty <span class="sub">(optional)</span></label><input type="text" inputmode="numeric" id="hq${i}" value="${esc(x.qty || "")}" placeholder="e.g. 48" style="max-width:120px;margin-bottom:6px">` : ""}${/key/i.test(x.name) ? `<label class="f" for="key${i}" style="margin-top:0">Extra key number</label><input type="text" id="key${i}" value="${esc(x.keyNo)}" placeholder="Key #" style="max-width:220px;margin-bottom:6px">` : ""}${photoBlock(x.photos, x.name + " photo")}</div></div>`).join("")}
+  if (!d.hw || (d.hw.load !== ST.load && hwEmpty(d.hw))) d.hw = { load: ST.load, items: j.hardware.map(n => ({ name: n, val: "", photos: [], keyNo: "" })), special: { text: "", photos: [] }, loaded: null, loadedPhotos: [], extraPhotos: [], note: "" };
+  const H = d.hw, redraw = () => scrHw(app), need = H.items.map(x => x.custom ? 0 : hwNeed(j, x.name)), open = (x, i) => !x.val || (x.val === "Yes" && need[i] && !x.qty), rest = H.items.filter((x, i) => !x.val && !need[i]);
+  app.innerHTML = `<h1>Hardware check${(j.loads || 1) > 1 ? ` · Load ${H.load}` : ""}</h1>${H.load !== ST.load ? `<div class="banner warn">This report already has the hardware of Load ${H.load}. Send it first, then check Load ${ST.load}.</div>` : ""}<div class="sub">${j.hardware.length ? "From this job's " + esc(j.hwFrom || "Hardware Picture List") : "No Hardware Picture List for this job. The standard hardware list is on the Sign off page."}</div>
+    ${rest.length ? `<button class="btn" id="hwRest" style="margin-top:10px">Mark the ${rest.length} not answered as N/A</button>` : ""}<div class="card"><div class="hwgrid">${H.items.map((x, i) => `<div class="hwrow ${ST.hwMiss && open(x, i) ? "miss" : ""}"><div><b>${esc(x.name)}</b>${x.custom ? ` <span class="pill">added</span>` : ""}</div>${seg("hw" + i, x.val, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}
+      <div class="ex">${need[i] ? (x.val === "N/A" || x.val === "No" ? `<div class="sub" style="margin-bottom:6px">The packing list asks for ${need[i]}.</div>` : cntBox("hq" + i, need[i], x.qty, x.name)) : x.val === "Yes" ? `<label class="f" for="hq${i}" style="margin-top:0">Qty <span class="sub">(optional)</span></label><input type="text" inputmode="numeric" id="hq${i}" value="${esc(x.qty || "")}" placeholder="e.g. 48" style="max-width:120px;margin-bottom:6px">` : ""}${/key/i.test(x.name) ? `<label class="f" for="key${i}" style="margin-top:0">Extra key number</label><input type="text" id="key${i}" value="${esc(x.keyNo)}" placeholder="Key #" style="max-width:220px;margin-bottom:6px">` : ""}${photoBlock(x.photos, x.name + " photo")}</div></div>`).join("")}
       </div><button class="btn small" id="hwAdd" style="margin-top:10px">+ Add item</button></div>
-    <label class="f" for="spT">Special order part</label><input type="text" id="spT" value="${esc(H.special.text)}" placeholder="e.g. Hafele lift - 2 pcs">
-    <div style="margin-top:6px">${photoBlock(H.special.photos, "Special order photo")}</div>
     <label class="f">Is the hardware loaded for delivery?</label>${seg("hwL", H.loaded === true ? "Yes" : H.loaded === false ? "No" : "", ["No", "Yes"])}
     ${H.loaded ? `<label class="f">Loaded into vehicle</label>${photoBlock(H.loadedPhotos, "Truck photo")}` : ""}
     <label class="f">Additional photos as needed</label>${photoBlock(H.extraPhotos, "Extra photo")}
     <label class="f" for="hwN">Comment / note</label><textarea id="hwN">${esc(H.note)}</textarea>
     <button class="btn primary big" id="done">Done</button>${bottomBack()}`;
-  H.items.forEach((x, i) => { const q = $("hq" + i); if (q) q.oninput = e => { x.qty = e.target.value.trim(); persist(); }; wireSeg(app, "hw" + i, v => { x.val = v; persist(); redraw(); }); const k = $("key" + i); if (k) k.oninput = e => { x.keyNo = e.target.value; persist(); }; });
+  H.items.forEach((x, i) => { const q = $("hq" + i); if (q && need[i]) wireCnt(app, "hq" + i, need[i], v => { x.qty = v; x.need = need[i]; if (v && !x.val) { x.val = "Yes"; app.querySelectorAll(`[data-seg="hw${i}"] button`).forEach(b => { b.className = b.dataset.v === "Yes" ? "on yes" : ""; }); } persist(); }); else if (q) q.oninput = e => { x.qty = e.target.value.trim(); persist(); }; wireSeg(app, "hw" + i, v => { x.val = v; if (v !== "Yes" && need[i]) x.qty = ""; persist(); redraw(); }); const k = $("key" + i); if (k) k.oninput = e => { x.keyNo = e.target.value; persist(); }; });
   wirePhotos(app, redraw);
-  $("spT").oninput = e => { H.special.text = e.target.value; persist(); };
   wireSeg(app, "hwL", v => { H.loaded = v === "Yes"; persist(); redraw(); });
   $("hwN").oninput = e => { H.note = e.target.value; persist(); };
   $("hwAdd").onclick = () => sheet(`<h2 style="margin-top:0">Add a hardware item</h2><label class="f" for="haN">Item</label><input type="text" id="haN" placeholder="e.g. Keyboard tray"><div class="row" style="margin-top:14px"><button class="btn primary" id="haGo">Add</button><button class="btn" data-close>Cancel</button></div>`, sh => {
     $("haGo").onclick = () => { const n = $("haN").value.trim(); if (!n) return; H.items.push({ name: n, val: "", photos: [], keyNo: "", custom: true }); persist(); sh.remove(); redraw(); }; });
-  if ($("hwRest")) $("hwRest").onclick = () => { H.items.forEach(x => { if (!x.val) x.val = "N/A"; }); persist(); redraw(); };
-  $("done").onclick = () => { const left = H.items.filter(x => !x.val).length; if (left) { ST.hwMiss = true; redraw(); const m = app.querySelector(".hwrow.miss"); if (m) m.scrollIntoView({ block: "center" }); return toast(`${plural(left, "item")} not answered - pick N/A, Yes or No.`); } ST.hwMiss = false; persist(); toast("Hardware saved."); go("job", true); };
+  if ($("hwRest")) $("hwRest").onclick = () => { rest.forEach(x => { x.val = "N/A"; }); persist(); redraw(); };
+  $("done").onclick = () => { const left = H.items.filter(open).length; if (left) { ST.hwMiss = true; redraw(); const m = app.querySelector(".hwrow.miss"); if (m) m.scrollIntoView({ block: "center" }); return toast(`${plural(left, "item")} not finished - count it, or pick N/A, Yes or No.`); } ST.hwMiss = false; persist(); toast("Hardware saved."); go("job", true); };
   wireCommon(app);
 }
 
@@ -857,7 +873,9 @@ function scrSign(app) {
   const loadsTouched = [...new Set(d.items.map(i => i.load || 1).concat(d.pallets.map(p => p.load || 1)).concat(d.hw ? [d.hw.load || ST.load] : []))].sort();
   const need = loadsTouched.filter(l => !S0.loadQ[l]);
   d.loadQ = d.loadQ.filter(q => need.includes(q.load));
-  for (const l of need) if (!d.loadQ.find(q => q.load === l)) d.loadQ.push({ load: l, cleat: "", print: "", printPhoto: [] });
+  for (const l of need) if (!d.loadQ.find(q => q.load === l)) d.loadQ.push({ load: l, std: stdNew(), cleat: "", print: "", printPhoto: [] });
+  for (const q of d.loadQ) if (!q.std) q.std = stdNew();
+  const hwOpen = j.hardware.length ? loadsTouched.filter(l => !S.hwDone[l]) : [];
   const fails = failedIn(d);
   const usedP = d.pallets.filter(palUsed);
   const noPhoto = usedP.filter(p => !p.photos.length && !(S0.pallets[p.pallet] && S0.pallets[p.pallet].photos));
@@ -872,11 +890,14 @@ function scrSign(app) {
       ${d.pallets.filter(p => p.label).length ? `<div style="margin-top:6px">🏷 Pallet label for ${d.pallets.filter(p => p.label).map(p => esc(p.pallet)).join(", ")} - the office prints it.</div>` : ""}</div>
     <div class="main">${noPhoto.length ? `<div class="banner bad">Pallet photo missing: ${noPhoto.map(p => `<button class="btn small" data-gp="${esc(p.pallet)}">${esc(p.pallet)}</button>`).join(" ")}</div>` : ""}
     ${noLabel.length ? `<div class="banner warn">Pallet label not answered: ${noLabel.map(p => `<button class="btn small" data-gp="${esc(p.pallet)}">${esc(p.pallet)}</button>`).join(" ")}</div>` : ""}
+    ${hwOpen.map(l => `<div class="banner warn">${multi ? `Load ${l}: ` : ""}the hardware on the packing list is not counted yet. <button type="button" class="btn small" data-gohw="${l}">Count it</button></div>`).join("")}
     ${truckP.map((p, i) => { const pass = (S.pallets[p.pallet] || { keys: [] }).keys.filter(k => S.items[k] && S.items[k].last && S.items[k].last.pass).length;
       return `<div class="card"><b>🚚 ${esc(p.pallet)} on the truck</b> <span class="sub">${plural(pass, "passed item")}${pass < (S.pallets[p.pallet] || { keys: [] }).keys.length ? " · failed ones stay off" : ""}</span>
       <label class="f">Photo of the pallet on the truck</label>${photoBlock(p.loadPhotos, "Truck photo")}
       <div class="row" style="margin-top:8px">${seg("tr" + i, p.truck === "photo" ? "" : p.truck === "skip" ? "On the truck, no photo" : p.truck === "later" ? "Not on the truck yet" : "", ["On the truck, no photo", "Not on the truck yet"])}${p.truck === "photo" ? `<span class="pill ok">✔ Loaded with photo</span>` : ""}</div></div>`; }).join("")}
     ${d.loadQ.map((q, i) => `<div class="card"><b>${multi ? `Load ${q.load} - ` : ""}${multi ? "asked" : "Asked"} once per load</b>
+      <label class="f">Hardware in the box</label>${q.std.some(x => !x.val) ? `<button type="button" class="btn small" id="sr${i}">Mark the ${q.std.filter(x => !x.val).length} not answered as N/A</button>` : ""}
+      <div class="hwgrid">${q.std.map((x, k) => `<div class="hwrow ${ST.showNeed && !x.val ? "miss" : ""}"><b>${esc(x.name)}</b><div class="row" style="gap:6px;flex-wrap:nowrap">${seg(`st${i}_${k}`, x.val, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}${x.photos.length ? "" : rowCam(x.photos, x.name)}</div>${x.photos.length || (x.val === "Yes" && /key|special/i.test(x.name)) ? `<div class="ex">${x.val === "Yes" && /key|special/i.test(x.name) ? `<input type="text" id="sk${i}_${k}" value="${esc(x.keyNo)}" aria-label="${/key/i.test(x.name) ? "Extra key number" : "Which special order part"}" placeholder="${/key/i.test(x.name) ? "Key #" : "Which part, e.g. Hafele lift"}" style="max-width:260px;margin-bottom:6px">` : ""}${x.photos.length ? photoBlock(x.photos, x.name + " photo") : ""}</div>` : ""}</div>`).join("")}</div>
       <label class="f">Hanging cleat / toe kick</label>${seg("cl" + i, q.cleat, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}
       <label class="f">Installation print</label>${seg("pr" + i, q.print, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}
       <label class="f">Photo of the install print in the box (optional)</label>${photoBlock(q.printPhoto, "Install print photo")}</div>`).join("")}
@@ -891,17 +912,22 @@ function scrSign(app) {
     <div class="sub" style="margin-top:6px">No Wi-Fi? It says "waiting to send" and sends by itself when Wi-Fi is back.</div></div></div>${bottomBack()}`;
   app.querySelectorAll("[data-gp]").forEach(b => b.onclick = () => { ST.pallet = b.dataset.gp; go("pallet"); });
   truckP.forEach((p, i) => wireSeg(app, "tr" + i, v => { const set = () => { p.truck = v === "Not on the truck yet" ? "later" : "skip"; p.loadPhotos.length = 0; persist(); redraw(); }; if (p.loadPhotos.length) ask(`Remove the truck photo of ${p.pallet}?`, `You picked "${v}", so the truck photo is removed.`, "Remove photo", set); else set(); }));
+  app.querySelectorAll("[data-gohw]").forEach(b => b.onclick = () => { ST.load = +b.dataset.gohw; ST.hwMiss = false; go("hw"); });
+  d.loadQ.forEach((q, i) => { q.std.forEach((x, k) => { wireSeg(app, `st${i}_${k}`, v => { x.val = v; persist(); redraw(); }); const t = $(`sk${i}_${k}`); if (t) t.oninput = e => { x.keyNo = e.target.value; persist(); }; });
+    if ($("sr" + i)) $("sr" + i).onclick = () => { q.std.forEach(x => { if (!x.val) x.val = "N/A"; }); persist(); redraw(); }; });
   d.loadQ.forEach((q, i) => { wireSeg(app, "cl" + i, v => { q.cleat = v; persist(); redraw(); }); wireSeg(app, "pr" + i, v => { q.print = v; persist(); redraw(); }); });
   wirePhotos(app, () => { for (const p of truckP) if (p.loadPhotos.length) p.truck = "photo"; else if (p.truck === "photo") p.truck = ""; persist(); redraw(); });
   /* everything still missing, in one list under the form. Tap a line to go there. */
+  const hwLeft = () => d.hw.items.filter(x => !x.val || (x.val === "Yes" && !x.custom && hwNeed(j, x.name) && !x.qty)).length;
   const gaps = () => [].concat(
     noPhoto.map(p => ({ m: `${p.pallet}: take a pallet photo`, pal: p.pallet })), noLabel.map(p => ({ m: `${p.pallet}: answer "Need a pallet label?"`, pal: p.pallet })),
-    d.hw && d.hw.items.some(x => !x.val) ? [{ m: `Hardware check: ${plural(d.hw.items.filter(x => !x.val).length, "item")} not answered`, hw: 1 }] : [],
+    d.items.filter(x => needCnt(x, j) && !x.count).map(x => ({ m: `${[x.num, x.name].filter(Boolean).join(" ")}: count how many (need ${needCnt(x, j)})`, cnt: x })),
+    d.hw && hwLeft() ? [{ m: `Hardware check: ${plural(hwLeft(), "item")} not finished`, hw: 1 }] : [],
     truckP.map((p, i) => p.truck ? null : { m: `${p.pallet}: take the truck photo or pick an answer`, at: `[data-seg="tr${i}"]` }),
-    ...d.loadQ.map((q, i) => [q.cleat ? null : { m: `Answer hanging cleat / toe kick${multi ? " for Load " + q.load : ""}`, at: `[data-seg="cl${i}"]` }, q.print ? null : { m: `Answer installation print${multi ? " for Load " + q.load : ""}`, at: `[data-seg="pr${i}"]` }]),
+    ...d.loadQ.map((q, i) => { const k = q.std.findIndex(x => !x.val); return [k < 0 ? null : { m: `Hardware in the box${multi ? " for Load " + q.load : ""}: ${plural(q.std.filter(x => !x.val).length, "item")} not answered`, at: `[data-seg="st${i}_${k}"]` }, q.cleat ? null : { m: `Answer hanging cleat / toe kick${multi ? " for Load " + q.load : ""}`, at: `[data-seg="cl${i}"]` }, q.print ? null : { m: `Answer installation print${multi ? " for Load " + q.load : ""}`, at: `[data-seg="pr${i}"]` }]; }),
     d.ack ? [] : [{ m: "Tick the acknowledgement", at: "#ack" }], $("by").value.trim() ? [] : [{ m: "Type your initials", at: "#by" }], d.sig ? [] : [{ m: "Sign in the box with your finger", at: "#sig" }]).filter(Boolean);
   const paintNeed = () => { const g = ST.showNeed ? gaps() : []; $("need").innerHTML = g.length ? `<div class="banner bad need" style="display:block;margin-top:16px"><b>Still needed before Send</b>${g.map((x, i) => `<button type="button" data-need="${i}">${esc(x.m)} ›</button>`).join("")}</div>` : "";
-    $("need").querySelectorAll("[data-need]").forEach(b => b.onclick = () => { const x = g[+b.dataset.need]; if (x.pal) { ST.pallet = x.pal; return go("pallet"); } if (x.hw) { ST.load = d.hw.load || ST.load; ST.hwMiss = true; return go("hw"); } const el = app.querySelector(x.at); el.scrollIntoView({ block: "center" }); if (el.focus) el.focus({ preventScroll: true }); }); };
+    $("need").querySelectorAll("[data-need]").forEach(b => b.onclick = () => { const x = g[+b.dataset.need]; if (x.pal) { ST.pallet = x.pal; return go("pallet"); } if (x.cnt) { const it = itemById(j, x.cnt.key); ST.queue = null; if (x.cnt.pallet) { ST.pallet = x.cnt.pallet; return go("pallet"); } return it && startForm(it, ""); } if (x.hw) { ST.load = d.hw.load || ST.load; ST.hwMiss = true; return go("hw"); } const el = app.querySelector(x.at); el.scrollIntoView({ block: "center" }); if (el.focus) el.focus({ preventScroll: true }); }); };
   paintNeed();
   $("ack").onchange = e => { d.ack = e.target.checked; persist(); paintNeed(); };
   $("by").oninput = e => { d.by = e.target.value.trim(); persist(); paintNeed(); };
@@ -915,7 +941,7 @@ function scrSign(app) {
   app.querySelectorAll("[data-ini]").forEach(b => b.onclick = () => { $("by").value = d.by = b.dataset.ini; persist(); paintNeed(); app.querySelectorAll("[data-ini]").forEach(x => x.classList.toggle("on", x === b)); });
   $("send").onclick = async () => {
     const by = $("by").value.trim().toUpperCase();
-    const g = gaps(); if (g.length) { ST.showNeed = true; paintNeed(); $("need").scrollIntoView({ block: "center" }); return toast(g[0].m, 4000); }
+    const g = gaps(); if (g.length) { ST.showNeed = true; redraw(); $("need").scrollIntoView({ block: "center" }); return toast(g[0].m, 4000); }
     ST.showNeed = false;
     ST.recent = [by].concat(ST.recent.filter(x => x !== by)).slice(0, 6);
     for (const p of truckP) if (p.truck === "photo" || p.truck === "skip") { p.loaded = true; p.loadKeys = (S.pallets[p.pallet] || { keys: [] }).keys.filter(k => S.items[k] && S.items[k].last && S.items[k].last.pass); }
@@ -931,8 +957,15 @@ function scrSign(app) {
 }
 
 /* ---------- APK: in-app update check (GitHub Releases of the app's repo) ---------- */
-async function checkAppUpdate() {
-  const B = window.PWC_QC_BUILD || {}; if (!B.repo || !navigator.onLine) return;
+async function checkAppUpdate(tapped) {
+  const B = window.PWC_QC_BUILD || {}; if (!B.repo || !navigator.onLine) { if (tapped) toast("No Wi-Fi. Try again later."); return; }
+  const U = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PwcUpdate;
+  if (U) { let r = {}; try { r = await U.check() || {}; } catch (e) {}
+    if (!r.install) { if (!tapped) return;   /* new screens open by themselves the next time the app starts */
+      if (!r.ready) { toast(r.error ? "Could not check. Try again later." : "You have the newest version."); return; }
+      sheet(`<h2 style="margin-top:0">New version ready</h2><p class="sub">Version ${esc(r.ready)} is on this tablet. Nothing to install. Reports waiting to send are kept.</p>
+        <div class="row"><button class="btn primary" id="upNow">Open it now</button><button class="btn" data-close>Later</button></div>`, sh => { $("upNow").onclick = () => { U.apply().catch(() => {}); sh.remove(); }; });
+      return; } }
   try { const r = await fetch(`https://api.github.com/repos/${B.repo}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } }); if (!r.ok) return; const rel = await r.json();
     const v = String(rel.tag_name || "").replace(/^v/, ""), num = x => String(x).split(".").map(n => +n || 0), a = num(v), b = num(B.version || "0");
     let newer = false; for (let i = 0; i < Math.max(a.length, b.length); i++) { if ((a[i] || 0) !== (b[i] || 0)) { newer = (a[i] || 0) > (b[i] || 0); break; } }
