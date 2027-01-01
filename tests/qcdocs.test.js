@@ -16,6 +16,7 @@ function fill(jobIx) {
   const d = draft(), p = draftPallet('P1', 1);
   j.cabinets.concat(j.parts).slice(0, 3).forEach((it, i) => { p.keys.push(it.id); d.items.push({ kind: it.kind, key: it.id, num: it.num, name: it.name, room: it.room, load: 1, manual: false, recheck: false, pallet: 'P1', photos: i === 1 ? [ph()] : [], labelPhoto: [], comment: i === 1 ? 'Door scratched' : '', pass: i !== 1 }); });
   p.photos.push(ph()); p.label = false; p.truck = 'skip';
+  { const g = document.createElement('canvas'); g.width = 200; g.height = 60; const k = g.getContext('2d'); k.fillStyle = '#fff'; k.fillRect(0, 0, 200, 60); k.beginPath(); k.moveTo(20, 40); k.lineTo(90, 15); k.lineTo(170, 45); k.stroke(); d.sig = g.toDataURL('image/png'); }
   d.ack = true; persist(); go('sign');
 }
 
