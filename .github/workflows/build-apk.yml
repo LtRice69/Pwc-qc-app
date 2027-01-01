@@ -32,19 +32,34 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' $M
           grep -q CAMERA $M
+          sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' $M
+          grep -q 'allowBackup="false"' $M
           G=android/app/build.gradle
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"$VER\"/" $G
       - name: Build
         run: cd android && ./gradlew assembleRelease --no-daemon
       - name: Sign
+        # New key: lives only in the repo's Actions secrets PWC_KEYSTORE_B64 (the key file as base64), PWC_KS_PASS, PWC_KEY_PASS (alias pwcqc).
+        # Until those three exist the build still signs with the OLD key in keystore/ (that key is public - retire it by adding the secrets).
+        # The first build with the new key will not install over the old app: tablets uninstall and reinstall once.
+        env:
+          KS_B64: ${{ secrets.PWC_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.PWC_KS_PASS }}
+          KEY_PASS: ${{ secrets.PWC_KEY_PASS }}
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           $BT/zipalign -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
-          $BT/apksigner sign --ks keystore/pwc-qc.jks --ks-pass pass:pwcqc-2026 --key-pass pass:pwcqc-2026 --ks-key-alias pwcqc --out PWC_QC.apk aligned.apk
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_PASS" ]; then
+            KS="$RUNNER_TEMP/pwc.jks"; printf '%s' "$KS_B64" | base64 -d > "$KS"
+            $BT/apksigner sign --ks "$KS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --ks-key-alias pwcqc --out PWC_QC.apk aligned.apk
+            rm -f "$KS"; echo "Signed with the key from the Actions secrets."
+          else
+            echo "::warning::Signing secrets are not set - signed with the old public key in keystore/."
+            $BT/apksigner sign --ks keystore/pwc-qc.jks --ks-pass pass:pwcqc-2026 --key-pass pass:pwcqc-2026 --ks-key-alias pwcqc --out PWC_QC.apk aligned.apk
+          fi
           $BT/apksigner verify PWC_QC.apk
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.VER }}
-          name: PWC QC ${{ env.VER }}
-          files: PWC_QC.apk
-          body: "Install on the tablets: open this page on the tablet, tap PWC_QC.apk, then Install. Tablets that already have the app get an Update prompt."
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VER" PWC_QC.apk --title "PWC QC $VER" --notes "Install on the tablets: open this page on the tablet, tap PWC_QC.apk, then Install. Tablets that already have the app get an Update prompt."

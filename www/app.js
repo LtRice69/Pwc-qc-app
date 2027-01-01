@@ -8,12 +8,18 @@
   var IN_APK = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   /* The schedule link is typed on each device (not kept in this public repo). */
   var API = localStorage.getItem('pwc_api') || '';
+  /* 1.0.8 security: the Lead / Drafter PIN is kept only while the app is open (sessionStorage), never on the device for good,
+     and edits lock themselves again after 15 minutes without a touch. */
+  var LOCK_MS = 15 * 60 * 1000, lastUse = Date.now();
+  try { localStorage.removeItem('pwc_pin'); } catch (e) { /* older versions kept it here */ }
+  function pinGet() { try { var t = +sessionStorage.getItem('pwc_pin_t') || 0; if (t && Date.now() - t > LOCK_MS) { sessionStorage.removeItem('pwc_pin'); return ''; } return sessionStorage.getItem('pwc_pin') || ''; } catch (e) { return ''; } }
+  function pinSet(v) { try { if (v) { sessionStorage.setItem('pwc_pin', v); sessionStorage.setItem('pwc_pin_t', String(Date.now())); } else { sessionStorage.removeItem('pwc_pin'); sessionStorage.removeItem('pwc_pin_t'); } } catch (e) { /* private mode: PIN lives in memory only */ } }
   var REFRESH_MS = 120000;
   var HOLDS = ['H-Matl', 'H-Hdwr', 'H-Dwgs', 'H-Dims', 'H-Finish'];
   var HOLD_TXT = { 'H-Matl': 'Material', 'H-Hdwr': 'Hardware', 'H-Dwgs': 'Drawings', 'H-Dims': 'Dimensions', 'H-Finish': 'Finish' };
 
   var S = {
-    tab: 'today', me: localStorage.getItem('pwc_me') || '', pin: localStorage.getItem('pwc_pin') || '',
+    tab: 'today', me: localStorage.getItem('pwc_me') || '', pin: pinGet(),
     role: 'View', boot: null, day: '', range: null, dl: null, schedMode: 'day', schedDay: '', month: '',
     online: navigator.onLine, outbox: load('pwc_outbox', []), loading: false
   };
@@ -256,7 +262,7 @@
     $('#bX').onclick = closeSheet;
     $('#bLink').onclick = function () { closeSheet(); setupSheet(); };
     $('#bLock').onclick = function () {
-      if (isLead()) { S.pin = ''; S.role = 'View'; localStorage.removeItem('pwc_pin'); closeSheet(); draw(); toast('Locked. View only.'); }
+      if (isLead()) { S.pin = ''; S.role = 'View'; pinSet(''); closeSheet(); draw(); toast('Locked. View only.'); }
       else { closeSheet(); pinSheet(function () { toast('Lead edits on.'); }); }
     };
   }
@@ -294,7 +300,7 @@
         $('#pe').textContent = 'Checking…';
         post('getBootstrap', [false], pin).then(function (bt) {
           if (dr ? (bt.role === 'Drafter' || bt.role === 'Admin') : (bt.role === 'Lead' || bt.role === 'Admin')) {
-            S.pin = pin; S.role = bt.role; S.boot = bt; localStorage.setItem('pwc_pin', pin); closeSheet(); draw(); if (then) then();
+            S.pin = pin; S.role = bt.role; S.boot = bt; lastUse = Date.now(); pinSet(pin); closeSheet(); draw(); if (then) then();
           } else { pin = ''; dots(); $('#pe').textContent = dr ? 'That PIN is not the Drafter PIN.' : 'That PIN is not a Lead PIN.'; }
         }).catch(function (e) { pin = ''; dots(); $('#pe').textContent = e.refused ? e.message : 'No connection. Try again when online.'; });
       };
@@ -831,6 +837,10 @@
   var hs = (location.hash || '').slice(1); if (['today', 'sched', 'deliv', 'pwc', 'draft'].indexOf(hs) >= 0) S.tab = hs;
   S.day = S.schedDay = iso(new Date()); S.month = S.day.slice(0, 7);
   var cb = load('c:getBootstrap:[true]', null); if (cb) { S.boot = cb; S.role = cb.role || 'View'; }
+  if (!S.pin) S.role = 'View';   /* no PIN this session: view only, whatever the saved copy says */
+  function autoLock() { if (!S.pin) return; if (Date.now() - lastUse < LOCK_MS) return; S.pin = ''; S.role = 'View'; pinSet(''); closeSheet(); draw(); toast('Locked after 15 minutes. View only.'); }
+  ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { autoLock(); lastUse = Date.now(); if (S.pin) { try { sessionStorage.setItem('pwc_pin_t', String(lastUse)); } catch (e) { /* ignore */ } } }, true); });
+  setInterval(autoLock, 20000); document.addEventListener('visibilitychange', function () { if (!document.hidden) autoLock(); });
   draw();
   if (!API) setupSheet(); else refresh().then(function () {
     if (S.boot && S.boot.today) { var t = String(S.boot.today).slice(0, 10); if (S.day !== t) { S.day = S.schedDay = t; S.month = t.slice(0, 7); S.range = null; refresh(true); } }
