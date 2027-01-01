@@ -40,6 +40,9 @@ const state = () => adb('shell', 'run-as', PKG, 'cat', 'shared_prefs/PwcUpdate.x
 const DB = 'new Promise(function(ok,no){var r=indexedDB.open("upd_test",1);r.onupgradeneeded=function(){r.result.createObjectStore("s")};r.onerror=no;r.onsuccess=function(){';
 
 (async () => {
+  // Google Play services updates itself on a new emulator, and Android then closes every app that used its fonts ("depends on provider ... FontsProvider in dying proc").
+  // Off for this test, which is also how a Fire tablet is: it has no Google Play services.
+  console.log(adb('shell', 'pm', 'disable-user', '--user', '0', 'com.google.android.gms').trim());
   await stop(); site('9.9.1'); await start();
   const first = await ver(); check('starts with the screens that are built in', first !== '9.9.1', first);
   await js('localStorage.setItem("upd_test","kept")'); await js(DB + 'var t=r.result.transaction("s","readwrite");t.objectStore("s").put("report","k");t.oncomplete=function(){ok(1)}}})');
