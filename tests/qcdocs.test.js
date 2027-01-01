@@ -28,15 +28,16 @@ async function appMode(b, refusePdf) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } }); const p = await ctx.newPage(); const T = 'app mode' + (refusePdf ? ' (script refuses PDFs)' : '') + ': ';
   const got = { photos: [], report: null };
   const JOB = { name: 'Sample - Test Job', hasList: true, loads: 1, hwFrom: '', cabinets: [1, 2, 3].map(n => ({ id: 'c:B' + n + '@101', kind: 'cab', num: 'B' + n, name: 'Base ' + n, room: '101', load: 1, qty: 1 })), parts: [], hardware: [] };
-  await p.route('https://script.google.com/macros/s/TESTQC/exec', async r => { const q = JSON.parse(r.request().postData()); let out = { ok: true };
-    if (q.action === 'tJobs') out = { ok: true, t: 1, jobs: [JOB] }; else if (q.action === 'tReports') out = { ok: true, reports: [] };
-    else if (q.action === 'tPhoto') { if (refusePdf && /\.pdf$/.test(q.name)) out = { ok: false, error: 'Only photos' }; else { got.photos.push({ name: q.name, head: q.data.slice(0, 28) }); out = { ok: true, file: 'F_' + q.name }; } }
-    else if (q.action === 'tSubmit') got.report = q.report;
-    await r.fulfill({ contentType: 'application/json', body: JSON.stringify(out) }); });
-  await p.goto('http://localhost:8476/qc.html'); await p.fill('#kurl', 'https://script.google.com/macros/s/TESTQC/exec'); await p.fill('#kw', 'test-word'); await p.click('#kwGo'); await p.waitForSelector('[data-job]');
+  await p.route('https://script.google.com/macros/s/TESTQC/exec', async r => { const m = JSON.parse(r.request().postData()), q = m.fn === 'qcCall' ? Object.assign({ action: m.args[1] }, m.args[2]) : m; let out = {};
+    if (m.fn === 'qcPair') out = { token: m.args[0] + '.' + 'x'.repeat(43) }; else if (q.action === 'jobs') out = { t: 1, jobs: [JOB], reports: {} };
+    else if (q.action === 'photo') { if (refusePdf && /\.pdf$/.test(q.name)) out = { error: 'Only photos' }; else { got.photos.push({ name: q.name, head: q.data.slice(0, 28) }); out = { file: 'F_' + q.name }; } }
+    else if (q.action === 'submit') got.report = q.report;
+    await r.fulfill({ contentType: 'application/json', body: JSON.stringify(out.error ? { ok: false, error: out.error } : { ok: true, data: out }) }); });
+  await p.addInitScript(() => localStorage.setItem('pwc_api', 'https://script.google.com/macros/s/TESTQC/exec'));
+  await p.goto('http://localhost:8476/qc.html'); await p.fill('#kw', '4321'); await p.click('#kwGo'); await p.waitForSelector('[data-job]');
   await p.evaluate(fill, 0); await p.waitForSelector('#send');
   for (let i = 0; i < 12; i++) { const open = await p.evaluate(() => draft().loadQ.map((q, i) => (!q.cleat ? 'cl' + i : !q.print ? 'pr' + i : '')).filter(Boolean)); if (!open.length) break; await p.click('[data-seg="' + open[0] + '"] button >> nth=0'); }
-  await p.fill('#by', 'ZZ'); await p.click('#send'); await p.waitForSelector('#sentDone'); await p.waitForFunction(() => !ST.outbox.length, null, { timeout: 15000 });
+  await p.fill('#by', 'ZZ'); await p.click('#send'); await p.waitForSelector('#sentDone'); if (refusePdf) { await p.waitForFunction(() => ST.outbox.length && ST.outbox[0].err); ok(!got.report, T + 'a refused PDF is tried again before the report goes without it'); for (let i = 0; i < 2; i++) await p.evaluate(() => flushOutbox('tap')); } await p.waitForFunction(() => !ST.outbox.length, null, { timeout: 15000 });
   ok(!!got.report, T + 'the report reached the QC script');
   const pdfs = got.photos.filter(x => /\.pdf$/.test(x.name));
   if (refusePdf) { ok(pdfs.length === 0 && got.report.docs.length === 0, T + 'report sent without PDFs'); await p.waitForSelector('text=The office PC makes the QC PDF'); ok(true, T + 'screen says the office PC makes the QC PDF'); }

@@ -97,13 +97,19 @@
     return post(fn, args, S.pin).then(function (d) { setOnline(true); return d; })
       .catch(function (e) { if (e.refused) throw e; setOnline(false); queue(fn, args); return { queued: true }; });
   }
-  function queue(fn, args) { S.outbox.push({ fn: fn, args: args, pin: S.pin, t: Date.now() }); save('pwc_outbox', S.outbox); drawTop(); }
+  /* A change saved offline never keeps the PIN. It only remembers which PIN it needs, and waits until that PIN is entered again. */
+  function needOf(fn, args) { return !S.pin || (fn === 'setStatus' && args[1] === 'Done') ? '' : /Drafting$/.test(fn) ? 'draft' : 'lead'; }
+  function queue(fn, args) { S.outbox.push({ fn: fn, args: args, need: needOf(fn, args), t: Date.now() }); save('pwc_outbox', S.outbox); drawTop(); }
+  function canSend(w) { return !w.need || (w.need === 'draft' ? canDraft() : isLead()); }
+  function pinWait() { return S.outbox.filter(function (w) { return !canSend(w); }); }
+  if (S.outbox.some(function (w) { return w.pin != null; })) { S.outbox.forEach(function (w) { if (w.pin != null) { w.need = w.pin ? (/Drafting$/.test(w.fn) ? 'draft' : 'lead') : ''; delete w.pin; } }); save('pwc_outbox', S.outbox); }
   function flush() {
-    if (!S.outbox.length) return Promise.resolve();
-    var w = S.outbox[0];
-    return post(w.fn, w.args, w.pin).then(function () { S.outbox.shift(); save('pwc_outbox', S.outbox); return flush(); })
+    var w = S.outbox.filter(canSend)[0];
+    if (!w) return Promise.resolve();
+    function drop() { S.outbox = S.outbox.filter(function (x) { return x !== w; }); }
+    return post(w.fn, w.args, w.need ? S.pin : '').then(function () { drop(); save('pwc_outbox', S.outbox); return flush(); })
       .catch(function (e) {
-        if (e.refused) { S.outbox.shift(); save('pwc_outbox', S.outbox); toast('A saved change was refused: ' + e.message); return flush(); }
+        if (e.refused) { drop(); save('pwc_outbox', S.outbox); toast('A saved change was refused: ' + e.message); return flush(); }
         setOnline(false);
       });
   }
@@ -162,12 +168,16 @@
     var title = { today: S.me ? 'Hi, ' + S.me.split(' ')[0] : 'Today', sched: 'Schedule', deliv: 'Deliveries', pwc: 'PWC', draft: 'Drafting' }[S.tab];
     var sub = S.tab === 'today' ? nice(S.day || today()) : S.tab === 'deliv' ? 'Upcoming loads' : S.tab === 'pwc' ? 'Premier Woodworking' : S.tab === 'draft' ? 'Shop drawings board' : 'Production schedule';
     var net = S.online ? '<span class="net on">Online</span>' : '<span class="net off">Offline' + (S.outbox.length ? ' · ' + S.outbox.length + ' to send' : '') + '</span>';
+    var pw = S.online ? pinWait() : [];
+    if (pw.length) net = '<button type="button" class="net off" id="bPinW">Enter PIN: ' + pw.length + ' to send</button>';
+    if (S.qcWait) net += '<span class="net off">QC: ' + S.qcWait + ' to send</span>';
     var lock = isLead() ? 'Lead' : S.role === 'Drafter' ? 'Drafter' : 'View';
     var h = '<div class="hrow"><div class="grow"><div class="sub">' + esc(sub) + '</div><h1>' + esc(title) + '</h1></div>' + net +
       '<button type="button" class="av" id="bMe" aria-label="Change person (' + esc(S.me || 'none') + ', ' + lock + ')">' + esc(initials(S.me)) + '</button></div>';
     if (S.tab === 'today') h += daysStrip(S.day, 'd');
     top.innerHTML = h;
     $('#bMe').onclick = pickPerson;
+    if ($('#bPinW')) $('#bPinW').onclick = function () { pinSheet(null, pw[0].need === 'draft' ? 'draft' : ''); };
     $$('[data-d]', top).forEach(function (b) { b.onclick = function () { setDay(b.getAttribute('data-d')); }; });
   }
   function daysStrip(sel, key) {
@@ -185,11 +195,12 @@
 
   /* ---------- Today ---------- */
   function viewToday() {
+    if (!API) return '<div class="card empty">This device is not set up yet.<br><br><button type="button" class="btn pri" id="bSetup">Set up this device</button></div>';
     if (!S.me) return '<div class="card empty">Pick who you are to see your work.<br><br><button type="button" class="btn pri" id="bPick">I am…</button></div>';
     if (!S.range) return skel();
     var list = itemsOn(S.day, S.me), h = '';
     var dl = (S.dl || []).filter(function (d) { return String(d.date || '').slice(0, 10) === S.day && !d.shipped; });
-    if (dl.length) h += '<button type="button" class="banner" id="bDl" style="text-align:left;width:100%"><span class="bi">' + ICON.truck + '</span><span><b>' + dl.length + ' deliver' + (dl.length > 1 ? 'ies' : 'y') + ' this day</b><br>' + esc(dl.map(function (d) { return d.job; }).join(', ')) + '</span></button>';
+    if (dl.length) h += '<button type="button" class="banner" id="bDl" style="text-align:left;width:100%"><span class="bi">' + ICON.truck + '</span><span><b>' + dl.length + ' deliver' + (dl.length > 1 ? 'ies' : 'y') + ' this day</b><br>' + esc(dl.map(dlvName).join(', ')) + '</span></button>';
     h += noteBox(S.day);
     if (offOn(S.day, S.me)) h += '<div class="card empty">You are off this day (' + esc(offOn(S.day, S.me).reason) + ').</div>';
     var open = list.filter(function (x) { return x.status !== 'Done' && x.status !== 'Cxl'; });
@@ -257,20 +268,135 @@
     openSheet('<div class="grab"></div><h2>Who are you?</h2><div class="ppl">' + (ws.length ? ws.map(function (w) {
       return '<button type="button" class="btn' + (w === S.me ? ' on' : '') + '" data-w="' + esc(w) + '">' + esc(w) + '</button>';
     }).join('') : '<div class="empty">Loading people…</div>') + '</div>' +
-      '<button type="button" class="btn" id="bLink">Change schedule link</button><button type="button" class="btn" id="bLock">' + (isLead() ? 'Lock (back to view only)' : 'Lead sign in (PIN)') + '</button><button type="button" class="btn" id="bX">Close</button><div class="hint">PWC Shop ' + APP_VER + '</div>');
+      '<button type="button" class="btn" id="bLink">Change schedule link</button><button type="button" class="btn" id="bQr">Show setup QR (Lead)</button><button type="button" class="btn" id="bLock">' + (isLead() ? 'Lock (back to view only)' : 'Lead sign in (PIN)') + '</button><button type="button" class="btn" id="bX">Close</button><div class="hint">PWC Shop ' + APP_VER + '</div>');
     $$('[data-w]', $('#sheet')).forEach(function (b) { b.onclick = function () { S.me = b.getAttribute('data-w'); localStorage.setItem('pwc_me', S.me); closeSheet(); draw(); }; });
     $('#bX').onclick = closeSheet;
-    $('#bLink').onclick = function () { closeSheet(); setupSheet(); };
+    $('#bLink').onclick = function () { closeSheet(); setupSheet(true); };
+    $('#bQr').onclick = function () { closeSheet(); needLead(qrSheet); };
     $('#bLock').onclick = function () {
       if (isLead()) { S.pin = ''; S.role = 'View'; pinSet(''); closeSheet(); draw(); toast('Locked. View only.'); }
       else { closeSheet(); pinSheet(function () { toast('Lead edits on.'); }); }
     };
   }
-  function setupSheet() {
+  /* 1.0.10: one setup code. The build locks the links inside setup.js (AES-GCM, key from the code); typing the code once unlocks them on this device. */
+  function b64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+  function unlockSetup(code) {
+    var P = window.PWC_SETUP, C = window.crypto && window.crypto.subtle;
+    if (!P || !C) return Promise.reject(new Error('none'));
+    return C.importKey('raw', new TextEncoder().encode(String(code).trim().normalize('NFKC')), 'PBKDF2', false, ['deriveKey'])
+      .then(function (k) { return C.deriveKey({ name: 'PBKDF2', salt: b64(P.salt), iterations: P.iter, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['decrypt']); })
+      .then(function (k) { return C.decrypt({ name: 'AES-GCM', iv: b64(P.iv) }, k, b64(P.ct)); })
+      .then(function (buf) { return JSON.parse(new TextDecoder().decode(buf)); });
+  }
+  /* Fill this device from a setup (typed code or scanned QR): check the schedule answers, then keep the links. */
+  function applySetup(cfg, say, btn) {
+    var was = API;
+    if (!cfg || !/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.api || '')) { say('That is not a PWC setup.'); if (btn) btn.disabled = false; return; }
+    API = cfg.api; say('Connecting…');
+    post('getBootstrap', [false], '').then(function (bt) {
+      localStorage.setItem('pwc_api', cfg.api);
+      S.boot = bt; if (!S.pin) S.role = 'View'; S.online = true; closeSheet(); toast('This device is set up.');
+      refresh().then(function () { if (!S.me) pickPerson(); });
+    }, function (e) { API = was; if (btn) btn.disabled = false; say(e.refused ? e.message : 'The setup is right, but the schedule did not answer. Check the Wi-Fi and try again.'); });
+  }
+  function loadLib(src, name) {
+    if (window[name]) return Promise.resolve();
+    return new Promise(function (res, rej) { var sc = document.createElement('script'); sc.src = src; sc.onload = function () { res(); }; sc.onerror = function () { rej(new Error('lib')); }; document.head.appendChild(sc); });
+  }
+  var QR_TAG = 'PWCSETUP1:';
+  function qrText(cfg) { return QR_TAG + btoa(unescape(encodeURIComponent(JSON.stringify(cfg)))); }
+  function qrParse(t) { if (String(t).indexOf(QR_TAG) !== 0) return null; try { return JSON.parse(decodeURIComponent(escape(atob(String(t).slice(QR_TAG.length))))); } catch (e) { return null; } }
+  /* Read a QR from a camera picture. Tries a few sizes, because a big photo of a small code reads better scaled down. */
+  function readQrFile(file) {
+    return loadLib('jsqr.js', 'jsQR').then(function () {
+      return new Promise(function (res, rej) {
+        var url = URL.createObjectURL(file), im = new Image();
+        im.onload = function () {
+          var out = null, sizes = [1000, 1600, 640];
+          for (var i = 0; i < sizes.length && !out; i++) {
+            var k = Math.min(1, sizes[i] / Math.max(im.width, im.height)), c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+            var g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+            var r = window.jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height); if (r && r.data) out = r.data;
+          }
+          URL.revokeObjectURL(url); res(out);
+        };
+        im.onerror = function () { URL.revokeObjectURL(url); rej(new Error('img')); };
+        im.src = url;
+      });
+    });
+  }
+  var SCAN_BTN = '<button type="button" class="btn" id="sScan">Scan the setup QR</button><input id="sCam" type="file" accept="image/*" capture="environment" hidden>';
+  function wireScan(say) {
+    $('#sScan').onclick = function () { $('#sCam').value = ''; $('#sCam').click(); };
+    $('#sCam').onchange = function () {
+      var f = this.files && this.files[0]; if (!f) return; say('Reading the picture…');
+      readQrFile(f).then(function (t) {
+        if (!t) return say('No QR code found in that picture. Fill the screen with the code and try again.');
+        var cfg = qrParse(t); if (!cfg) return say('That QR code is not a PWC setup code.');
+        applySetup(cfg, say);
+      }, function () { say('Could not read that picture. Try again.'); });
+    };
+  }
+  function codeSheet() {
+    openSheet('<div class="grab"></div><h2>Set up this device</h2><div class="sub">Type the setup code once, or scan the setup QR from a device that is already set up. Ask Martin.</div>' +
+      '<label class="k" for="sCode">SETUP CODE</label><input id="sCode" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      '<div class="err" id="se" role="alert"></div><button type="button" class="btn pri" id="sGo">Start</button>' + SCAN_BTN + '<button type="button" class="btn" id="sHand">Type the links by hand</button>');
+    var say = function (m) { $('#se').textContent = m; };
+    $('#sHand').onclick = function () { closeSheet(); setupSheet(true); };
+    wireScan(say);
+    var tries = 0;
+    $('#sGo').onclick = function () {
+      var code = $('#sCode').value; if (!code.trim()) return; $('#sGo').disabled = true; say('Checking…');
+      unlockSetup(code).then(function (cfg) { applySetup(cfg, say, $('#sGo')); },
+        function () { tries++; setTimeout(function () { $('#sGo').disabled = false; say('That setup code is not right.'); }, Math.min(8000, 800 * tries)); });
+    };
+  }
+  /* QC reports waiting on this device. The QC form keeps them; its own page, opened unseen, sends them while any Shop screen is open. */
+  function qcWaiting() {
+    return new Promise(function (res) {
+      try {
+        var r = indexedDB.open('pwc_qc', 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+        r.onerror = function () { res(0); };
+        r.onsuccess = function () { var db = r.result, q = db.transaction('kv').objectStore('kv').get('waiting'); q.onsuccess = function () { db.close(); res(q.result || 0); }; q.onerror = function () { db.close(); res(0); }; };
+      } catch (e) { res(0); }
+    });
+  }
+  var qcFrame = null, qcT = 0;
+  function qcSend() {
+    if (qcFrame && Date.now() - qcT > 900000) { qcFrame.remove(); qcFrame = null; }
+    if (qcFrame || document.hidden || !API) return;
+    qcWaiting().then(function (n) {
+      if (n !== S.qcWait) { S.qcWait = n; drawTop(); }
+      if (!n || !navigator.onLine || qcFrame) return;
+      qcT = Date.now(); qcFrame = document.createElement('iframe'); qcFrame.hidden = true; qcFrame.title = 'Sending QC reports'; qcFrame.src = 'qc.html?send=1'; document.body.appendChild(qcFrame);
+    });
+  }
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !qcFrame || e.source !== qcFrame.contentWindow || !e.data || e.data.pwcqc == null) return;
+    var was = S.qcWait; qcFrame.remove(); qcFrame = null; S.qcWait = e.data.pwcqc; drawTop(); if (S.qcWait < was) toast('QC: ' + (was - S.qcWait) + (was - S.qcWait === 1 ? ' report sent.' : ' reports sent.'));
+  });
+  function qrSheet() {
+    openSheet('<div class="grab"></div><h2>Setup QR</h2><div class="sub" id="qSub">On the new device tap Scan the setup QR and take a picture of this code. It holds your schedule link, so show it only to your own people.</div>' +
+      '<canvas id="qCan" width="10" height="10" style="display:block;margin:10px auto;max-width:100%;background:#fff"></canvas><div class="err" id="se" role="alert"></div><button type="button" class="btn" id="bX">Close</button>');
+    $('#bX').onclick = closeSheet;
+    loadLib('qrgen.js', 'qrcode').then(function () {
+      if (!$('#qCan')) return;
+      var cfg = { api: API };
+      var q = window.qrcode(0, 'M'); q.addData(qrText(cfg)); q.make();
+      var n = q.getModuleCount(), px = Math.max(3, Math.floor(Math.min(window.innerWidth - 60, 420) / (n + 8))), c = $('#qCan'), g = c.getContext('2d');
+      c.width = c.height = (n + 8) * px; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+      for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + 4) * px, (y + 4) * px, px, px);
+    }, function () { if ($('#se')) $('#se').textContent = 'Could not draw the code.'; });
+  }
+  function setupSheet(byHand) {
+    if (!API && !byHand && window.PWC_SETUP && window.crypto && window.crypto.subtle) return codeSheet();
     openSheet('<div class="grab"></div><h2>Set up this phone</h2><div class="sub">Paste the Shop Schedule link once. Ask Martin for it.</div>' +
       '<label class="k" for="sUrl">SCHEDULE LINK</label><input id="sUrl" type="url" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(API) + '">' +
-      '<div class="err" id="se" role="alert"></div><button type="button" class="btn pri" id="sGo">Start</button>' + (API ? '<button type="button" class="btn" id="bX">Cancel</button>' : ''));
+      '<div class="err" id="se" role="alert"></div><button type="button" class="btn pri" id="sGo">Start</button>' + SCAN_BTN + (API ? '<button type="button" class="btn" id="bX">Cancel</button>' : ''));
     if ($('#bX')) $('#bX').onclick = closeSheet;
+    wireScan(function (m) { $('#se').textContent = m; });
     $('#sGo').onclick = function () {
       var u = $('#sUrl').value.trim(), was = API;
       if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)) { $('#se').textContent = 'Paste the whole link (starts with https://script.google.com and ends with /exec).'; return; }
@@ -281,16 +407,16 @@
       }).catch(function (e) { API = was; $('#se').textContent = e.refused ? e.message : 'Could not reach that link. Check it and the connection.'; });
     };
   }
-  function needLead(fn) { if (isLead()) fn(); else pinSheet(fn); }
-  function pinSheet(then, kind) {
+  function needLead(fn, cancel) { if (isLead()) fn(); else pinSheet(fn, '', cancel); }
+  function pinSheet(then, kind, cancel) {
     var dr = kind === 'draft';
     var pin = '';
     openSheet('<div class="grab"></div><h2>' + (dr ? 'Drafter PIN' : 'Lead PIN') + '</h2><div class="sub">' + (dr ? 'Opens the drafting board. On this phone the schedule then shows the drafters.' : 'Needed for holds, moves and edits.') + '</div><div class="pindots" id="pd" aria-hidden="true"></div><div class="err" id="pe" role="alert"></div><div class="pinpad">' +
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, 'OK'].map(function (k) { return '<button type="button" class="btn' + (k === 'OK' ? ' pri' : '') + '" data-k="' + k + '"' + (k === 'C' ? ' aria-label="Clear"' : '') + '>' + k + '</button>'; }).join('') +
       '</div><button type="button" class="btn" id="bX">Cancel</button>');
     function dots() { $('#pd').innerHTML = pin.split('').map(function () { return '<i class="f"></i>'; }).join('') || '<i></i><i></i><i></i><i></i>'; }
-    dots();
-    $('#bX').onclick = closeSheet;
+    dots(); onDismiss = cancel || null;
+    $('#bX').onclick = dismiss;
     $$('[data-k]', $('#sheet')).forEach(function (b) {
       b.onclick = function () {
         var k = b.getAttribute('data-k');
@@ -300,7 +426,7 @@
         $('#pe').textContent = 'Checking…';
         post('getBootstrap', [false], pin).then(function (bt) {
           if (dr ? (bt.role === 'Drafter' || bt.role === 'Admin') : (bt.role === 'Lead' || bt.role === 'Admin')) {
-            S.pin = pin; S.role = bt.role; S.boot = bt; lastUse = Date.now(); pinSet(pin); closeSheet(); draw(); if (then) then();
+            S.pin = pin; S.role = bt.role; S.boot = bt; lastUse = Date.now(); pinSet(pin); closeSheet(); draw(); if (S.outbox.length) refresh(true); if (then) then();
           } else { pin = ''; dots(); $('#pe').textContent = dr ? 'That PIN is not the Drafter PIN.' : 'That PIN is not a Lead PIN.'; }
         }).catch(function (e) { pin = ''; dots(); $('#pe').textContent = e.refused ? e.message : 'No connection. Try again when online.'; });
       };
@@ -390,11 +516,11 @@
         '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="aTop" style="width:24px;min-height:24px"> Put it first in their day</label>' +
         '<div class="err" id="ae" role="alert"></div><button type="button" class="btn pri" id="aGo">Add task</button><button type="button" class="btn" id="bX">Cancel</button>');
       var hrs = 4;
-      $('#ahm').onclick = function () { hrs = Math.max(0.5, hrs - 0.5); $('#ahv').textContent = hrs; };
-      $('#ahp').onclick = function () { hrs = Math.min(24, hrs + 0.5); $('#ahv').textContent = hrs; };
+      $('#ahm').onclick = function () { hrs = Math.max(0.5, +$('#ahv').textContent - 0.5); $('#ahv').textContent = hrs; };
+      $('#ahp').onclick = function () { hrs = Math.min(24, +$('#ahv').textContent + 0.5); $('#ahv').textContent = hrs; };
       $('#bX').onclick = closeSheet;
       $('#aGo').onclick = function () {
-        var a = { date: $('#aD').value, worker: $('#aW').value, job: $('#aJ').value, task: $('#aT').value.trim(), hrs: hrs, act: '', status: 'To Do', note: $('#aN').value.trim(), top: $('#aTop').checked };
+        hrs = +$('#ahv').textContent; var k = snap('aGo'), a = { date: $('#aD').value, worker: $('#aW').value, job: $('#aJ').value, task: $('#aT').value.trim(), hrs: hrs, act: '', status: 'To Do', note: $('#aN').value.trim(), top: $('#aTop').checked };
         if (!a.job) { $('#ae').textContent = 'Pick a job.'; return; }
         if (!a.task) { $('#ae').textContent = 'Pick or type a task.'; return; }
         if (!a.date) { $('#ae').textContent = 'Pick a day.'; return; }
@@ -403,7 +529,7 @@
         if (S.range && S.range.items) S.range.items.push(tmp);
         draw();
         call('saveAssignment', [a]).then(function (r) { toast('Task added' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
-          .catch(function (e) { S.range.items = S.range.items.filter(function (x) { return x !== tmp; }); draw(); toast(e.message); });
+          .catch(function (e) { if (S.range && S.range.items) S.range.items = S.range.items.filter(function (x) { return x !== tmp; }); draw(); reopen(k, e, function () { addTaskSheet(worker, date); }); });
       };
     });
   }
@@ -463,9 +589,9 @@
         '<button type="button" class="btn pri" id="nGo">Save note</button><button type="button" class="btn" id="bX">Cancel</button>');
       $('#bX').onclick = closeSheet;
       $('#nGo').onclick = function () {
-        var n = $('#nT').value.trim(); closeSheet();
+        var n = $('#nT').value.trim(), k = snap('nGo'); closeSheet();
         if (S.range) { S.range.notes = S.range.notes || {}; S.range.notes[date] = n; } draw();
-        call('setDayNote', [date, n]).then(function (r) { toast('Note saved' + (r && r.queued ? ' (will send when online)' : '')); }).catch(function (e) { toast(e.message); refresh(true); });
+        call('setDayNote', [date, n]).then(function (r) { toast('Note saved' + (r && r.queued ? ' (will send when online)' : '')); }).catch(function (e) { refresh(true); reopen(k, e, function () { noteSheet(date); }); });
       };
     });
   }
@@ -487,7 +613,8 @@
     $('#eDone').onclick = function () { closeSheet(); doneSheet(id); };
     $('#eHold').onclick = function () { closeSheet(); holdSheet(id); };
     $('#eSave').onclick = function () {
-      var w = $('#eW').value, d = $('#eD').value, note = $('#eN').value, hrs = +$('#eH').value || 0;
+      var w = $('#eW').value, d = $('#eD').value, note = $('#eN').value, hrs = +$('#eH').value || 0, k = snap('eSave');
+      if (!d) { toast('Pick a day.'); return; }
       closeSheet();
       needLead(function () {
         var jobs = [];
@@ -498,7 +625,7 @@
         if (w !== x.worker || d !== dayISO(x)) { jobs.push(call('moveAssignment', [x.id, d, w])); patchItem(x.id, { worker: w, date: d }); }
         draw();
         Promise.all(jobs).then(function () { toast(jobs.length ? 'Saved' : 'No changes'); refresh(true); }).catch(function (e) { toast(e.message); refresh(true); });
-      });
+      }, function () { reopen(k, { message: '' }, function () { editSheet(id); }); });
     };
   }
 
@@ -581,16 +708,18 @@
         '<div class="err" id="ve" role="alert"></div><button type="button" class="btn pri" id="vGo">Add delivery</button><button type="button" class="btn" id="bX">Cancel</button>');
       $('#bX').onclick = closeSheet;
       $('#vGo').onclick = function () {
-        var f = { name: $('#vJ').value.trim(), date: $('#vD').value, time: $('#vT').value, site: $('#vS').value.trim(), address: $('#vA').value.trim(), contact: $('#vC').value.trim(), phone: $('#vF').value.trim(), note: $('#vN').value.trim(), pickup: $('#vP').checked }, drv = $('#vR').value, tm = $('#vT').value, hrs = +$('#vH').value || 4;
+        var f = { name: $('#vJ').value.trim(), date: $('#vD').value, time: $('#vT').value, site: $('#vS').value.trim(), address: $('#vA').value.trim(), contact: $('#vC').value.trim(), phone: $('#vF').value.trim(), note: $('#vN').value.trim(), pickup: $('#vP').checked }, drv = $('#vR').value, tm = $('#vT').value, hrs = +$('#vH').value || 4, k = snap('vGo');
         if (!f.name) { $('#ve').textContent = 'Pick or type the job.'; return; }
         if (!f.date) { $('#ve').textContent = 'Pick a date.'; return; }
         closeSheet();
         var tmp = { odoo: f.name, type: f.pickup ? 'Pick up' : 'Ship date', date: f.date, time: tm, site: f.site, address: f.address, contact: f.contact, phone: f.phone, manual: true, note: f.note, driver: drv ? { name: drv, time: tm, hrs: hrs } : null, files: 0 };
         S.dl = (S.dl || []).concat([tmp]); draw();
+        var added = false;
         call('addManual', [f]).then(function (r) {
+          added = true;
           return drv ? call('setDriver', [f.name, f.date, drv, tm, hrs, f.pickup]) : r;
         }).then(function (r) { toast('Delivery added' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
-          .catch(function (e) { S.dl = S.dl.filter(function (x) { return x !== tmp; }); draw(); toast(e.message); });
+          .catch(function (e) { S.dl = S.dl.filter(function (x) { return x !== tmp; }); draw(); if (added) { toast('Delivery added, but the driver was not: ' + e.message); refresh(true); } else reopen(k, e, addDlvSheet); });
       };
     });
   }
@@ -628,7 +757,7 @@
       $('#eP').onchange = function () { $('#eSl').textContent = $('#eP').checked ? 'PICK UP AT' : 'SHIP TO'; };
       $('#bX').onclick = closeSheet;
       $('#eGo').onclick = function () {
-        var f = { name: $('#eJ').value.trim(), date: $('#eD').value, time: $('#eT').value, site: $('#eS').value.trim(), address: $('#eA').value.trim(), contact: $('#eC').value.trim(), phone: $('#eF').value.trim(), note: $('#eN').value.trim(), pickup: $('#eP').checked };
+        var f = { name: $('#eJ').value.trim(), date: $('#eD').value, time: $('#eT').value, site: $('#eS').value.trim(), address: $('#eA').value.trim(), contact: $('#eC').value.trim(), phone: $('#eF').value.trim(), note: $('#eN').value.trim(), pickup: $('#eP').checked }, k = snap('eGo');
         if (!f.name) { $('#ee').textContent = 'Type the job.'; return; }
         if (!f.date) { $('#ee').textContent = 'Pick a date.'; return; }
         closeSheet();
@@ -638,7 +767,7 @@
           /* the driver card follows a move on the schedule; a new time goes on the card too */
           return drv && !moved && f.time !== drv.time ? call('setDriver', [f.name, f.date, drv.name, f.time, drv.hrs || 4, f.pickup]) : r;
         }).then(function (r) { toast('Delivery saved' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
-          .catch(function (e) { Object.assign(d, JSON.parse(keep)); draw(); toast(e.message); });
+          .catch(function (e) { Object.assign(d, JSON.parse(keep)); draw(); reopen(k, e, function () { editDlvSheet(dlvList().map(function (x) { return x.id; }).indexOf(d.id)); }); });
       };
     });
   }
@@ -722,11 +851,11 @@
         call('deleteDrafting', [id]).then(function (r) { toast('Deleted' + (r && r.queued ? ' (will send when online)' : '')); loadDrafting(); }).catch(function (e) { S.dr = keep; draw(); toast(e.message); });
       };
       $('#dGo').onclick = function () {
-        var o = { id: id || '', customer: $('#dC').value.trim(), project: $('#dP').value.trim(), task: $('#dT').value.trim(), status: $('#dS').value, drafter: $('#dW').value, ball: $('#dB').value.trim(), due: $('#dD').value, note: $('#dN').value.trim() };
+        var o = { id: id || '', customer: $('#dC').value.trim(), project: $('#dP').value.trim(), task: $('#dT').value.trim(), status: $('#dS').value, drafter: $('#dW').value, ball: $('#dB').value.trim(), due: $('#dD').value, note: $('#dN').value.trim() }, k = snap('dGo');
         $$('[data-dk]', $('#sheet')).forEach(function (c) { o[c.getAttribute('data-dk')] = c.checked; });
         if (!o.customer && !o.project) { $('#de').textContent = 'Type the customer or project.'; return; }
         closeSheet();
-        call('saveDrafting', [o]).then(function (r) { toast((id ? 'Saved' : 'Added') + (r && r.queued ? ' (will send when online)' : '')); loadDrafting(); }).catch(function (e) { toast(e.message); });
+        call('saveDrafting', [o]).then(function (r) { toast((id ? 'Saved' : 'Added') + (r && r.queued ? ' (will send when online)' : '')); loadDrafting(); }).catch(function (e) { reopen(k, e, function () { draftSheet(id); }); });
       };
     });
   }
@@ -748,13 +877,28 @@
   /* ---------- sheet ---------- */
   var lastFocus = null;
   function openSheet(html) {
-    lastFocus = document.activeElement;
+    lastFocus = document.activeElement; onDismiss = null; typed = false;
     var s = $('#sheet'); s.innerHTML = '<div class="sh" role="dialog" aria-modal="true">' + html + '</div>'; s.hidden = false;
     var f = $('button, input, select, textarea', s); if (f) f.focus();
   }
-  function closeSheet() { var s = $('#sheet'); s.hidden = true; s.innerHTML = ''; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
-  $('#sheet').addEventListener('click', function (e) { if (e.target.id === 'sheet') closeSheet(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+  /* what was typed, so a refused save can open the same form again with everything still in it */
+  var onDismiss = null, typed = false;
+  function fields() { return $$('input:not([type=file]), select, textarea, #ahv', $('#sheet')); }
+  function snap(btn) { return { btn: btn, v: fields().map(function (f) { return f.id === 'ahv' ? f.textContent : f.type === 'checkbox' ? f.checked : f.value; }) }; }
+  function reopen(k, e, open) {
+    if (!$('#sheet').hidden) { toast(e.message); return; }
+    open(); if (!$('#' + k.btn)) { if (e.message) toast(e.message); return; }
+    fields().forEach(function (f, i) { var v = k.v[i]; if (v == null) return; if (f.id === 'ahv') f.textContent = v; else if (f.type === 'checkbox') f.checked = v; else f.value = v; });
+    var er = $('.err', $('#sheet')); if (er) er.textContent = e.message; else if (e.message) toast(e.message);
+    typed = true;
+  }
+  /* tap outside or Esc: never throws away typing */
+  function dismiss() { if (typed && $('#sheet textarea, #sheet input:not([type=file])')) { toast('Tap Cancel to close without saving.'); return; } var c = onDismiss; closeSheet(); if (c) c(); }
+  $('#sheet').addEventListener('input', function () { typed = true; });
+  $('#sheet').addEventListener('change', function () { typed = true; });
+  function closeSheet() { var s = $('#sheet'); onDismiss = null; typed = false; s.hidden = true; s.innerHTML = ''; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+  $('#sheet').addEventListener('click', function (e) { if (e.target.id === 'sheet') dismiss(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#sheet').hidden) dismiss(); });
 
   /* ---------- draw + events ---------- */
   function draw() {
@@ -767,7 +911,8 @@
   }
   $('#view').addEventListener('click', function (e) {
     var b = e.target.closest('button, [data-go]'); if (!b) return;
-    var a;
+    var a = ['data-done', 'data-undo', 'data-hold', 'data-todo', 'data-open', 'data-up', 'data-down'].map(function (k) { return b.getAttribute(k); }).filter(Boolean)[0];
+    if (a && String(a).indexOf('new-') === 0) { toast(S.online ? 'This task is still being added. Try again in a moment.' : 'This task is waiting to be sent. Change it when you are online.'); return; }
     if ((a = b.getAttribute('data-done')) != null) doneSheet(a);
     else if ((a = b.getAttribute('data-undo')) != null) { var x = findItem(a); if (x) setStatus(x, 'To Do', x.act); }
     else if ((a = b.getAttribute('data-hold')) != null) holdSheet(a);
@@ -792,6 +937,7 @@
     else if (b.id === 'bAddDl') addDlvSheet();
     else if (b.hasAttribute('data-qc')) location.href = 'qc.html';
     else if (b.id === 'bPick') pickPerson();
+    else if (b.id === 'bSetup') setupSheet();
     else if (b.id === 'bDl') setTab('deliv');
     else if (b.id === 'bUpd') doUpdate();
   });
@@ -802,9 +948,9 @@
   }
   $$('#tabs button').forEach(function (b) { b.onclick = function () { setTab(b.getAttribute('data-tab')); }; });
 
-  window.addEventListener('online', function () { setOnline(true); refresh(true); });
+  window.addEventListener('online', function () { setOnline(true); refresh(true); qcSend(); });
   window.addEventListener('offline', function () { setOnline(false); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(true); checkUpdate(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(true); checkUpdate(); qcSend(); } });
   setInterval(function () { if (!document.hidden) refresh(true); }, REFRESH_MS);
 
   /* ---------- updates ---------- */
@@ -846,6 +992,6 @@
     if (S.boot && S.boot.today) { var t = String(S.boot.today).slice(0, 10); if (S.day !== t) { S.day = S.schedDay = t; S.month = t.slice(0, 7); S.range = null; refresh(true); } }
     if (!S.me && S.boot) pickPerson();
   });
-  checkUpdate();
+  checkUpdate(); qcSend(); setInterval(qcSend, 60000);
   window.__pwcShop = { S: S, ver: APP_VER };
 })();

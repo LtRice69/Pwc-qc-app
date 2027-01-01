@@ -20,15 +20,20 @@ jobs:
           echo "VER=1.0.${{ github.run_number }}" >> $GITHUB_ENV
           echo "window.PWC_QC_BUILD = { version: \"1.0.${{ github.run_number }}\", repo: \"${{ github.repository }}\" };" > www/build.js
           echo "{ \"version\": \"1.0.${{ github.run_number }}\" }" > www/version.json
+      - name: Lock the links with the setup code
+        env:
+          PWC_SETUP_CODE: ${{ secrets.PWC_SETUP_CODE }}
+          PWC_SCHED_URL: ${{ secrets.PWC_SCHED_URL }}
+        run: node scripts/make-setup.js
       - name: Make the Android project
         run: |
           npm install
           npx cap add android
           npx cap sync android
-          # PWC print + save plugin (native/): Android print screen finds the Wi-Fi printers
+          # PWC print + save and speak-a-note plugins (native/): Android print screen finds the Wi-Fi printers
           J=android/app/src/main/java/com/premierwoodworking/qc
           test -f $J/MainActivity.java
-          cp native/MainActivity.java native/PwcPrintPlugin.java $J/
+          cp native/*.java $J/
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' $M
           grep -q CAMERA $M

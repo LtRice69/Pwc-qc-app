@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://api.github.com https://github.com https://objects.githubusercontent.com https://release-assets.githubusercontent.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script src="build.js"></script><script src="qcdocs.js"></script><script>window.PWC_QC_CONFIG={mode:"app"};</script>
+<script src="build.js"></script><script src="qcdocs.js"></script><script src="mic.js"></script><script>window.PWC_QC_CONFIG={mode:"app"}; if (/[?&]practice=1/.test(location.search)) window.PWC_QC_CONFIG = { mode: "demo", practice: 1 };</script>
 </head><body>
 <title>PWC QC</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -36,7 +36,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 @media (min-width:1000px){ .wrap{max-width:1240px} .cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .cols.side{grid-template-columns:minmax(0,1fr) 360px} .cols.side > .aside{grid-column:2;grid-row:1;position:sticky;top:76px;align-self:start} .cols.side > .main{grid-column:1;grid-row:1}
   .hwgrid{display:grid;grid-template-columns:1fr 1fr;column-gap:22px} }
 header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--panel);border-bottom:1px solid var(--line);margin:0 calc(-1 * max(16px,env(safe-area-inset-left,0px))) 12px;padding:10px max(16px,env(safe-area-inset-left,0px));display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.hback{min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font:600 15px var(--sans);cursor:pointer}
+.hback{display:inline-flex;align-items:center;min-height:44px;padding:6px 12px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font:600 15px var(--sans);cursor:pointer}
 .htitle{font-weight:500;color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ph .phx{display:flex;height:100%;align-items:center;justify-content:center;font-size:11px;color:var(--mute)}
 .brand{font-weight:600;letter-spacing:.12em;font-size:15px}
@@ -54,7 +54,7 @@ h2{font-size:16px;margin:16px 0 6px}
 .btn:focus-visible,.seg button:focus-visible,.li:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--info);outline-offset:2px}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn.big{width:100%;min-height:52px;font-size:16px;margin-top:14px}
-.btn.small{min-height:36px;padding:5px 10px;font-size:13px}
+.btn.small{min-height:44px;padding:5px 10px;font-size:13px}
 .btn.ghost{background:transparent}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
 .back{border:0;background:transparent;font:500 15px var(--sans);color:var(--accent);cursor:pointer;min-height:40px;padding:4px 0}
@@ -65,7 +65,7 @@ h2{font-size:16px;margin:16px 0 6px}
 .seg button.on.yes{background:var(--ok);color:#fff}
 .seg button.on.no{background:var(--bad);color:#fff}
 label.f{display:block;font-size:13px;color:var(--mute);margin:14px 0 5px;font-weight:500}
-input[type=text],input[type=search],textarea,select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:15px var(--sans);padding:9px 11px}
+input[type=text],input[type=search],input[type=password],textarea,select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:15px var(--sans);padding:9px 11px}
 textarea{min-height:70px;resize:vertical}
 .pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:500;padding:3px 9px;border-radius:999px;background:var(--soft);color:var(--mute);white-space:nowrap}
 .pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.info{background:var(--info-soft);color:var(--info)} .pill.acc{background:var(--accent-soft);color:var(--accent)}
@@ -85,17 +85,23 @@ label.li{cursor:pointer}
 .banner{border-radius:var(--r);padding:10px 12px;margin:10px 0;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .banner.warn{background:var(--warn-soft);color:var(--warn)} .banner.bad{background:var(--bad-soft);color:var(--bad)} .banner.info{background:var(--info-soft);color:var(--info)} .banner.ok{background:var(--ok-soft);color:var(--ok)}
 .photos{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}
-.ph{position:relative;width:78px;height:62px;border-radius:7px;overflow:hidden;border:1px solid var(--line);background:var(--soft)}
+.ph{position:relative;width:104px;height:80px;border-radius:7px;overflow:hidden;border:1px solid var(--line);background:var(--soft)}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
-.ph .x{position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:12px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:14px;line-height:24px;cursor:pointer;padding:0}
-.ph .w{position:absolute;left:0;right:0;bottom:0;font-size:10px;font-weight:600;background:var(--warn);color:#fff;text-align:center;padding:1px}
+.ph img{cursor:pointer}
+.ph .x{position:absolute;top:0;right:0;width:36px;height:36px;border-radius:0 0 0 12px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:18px;line-height:36px;cursor:pointer;padding:0}
+.bigph{display:block;max-width:100%;max-height:62vh;margin:0 auto 12px;border-radius:8px}
+.need button{display:block;width:100%;text-align:left;min-height:44px;padding:6px 0;border:0;border-top:1px solid currentColor;background:none;color:inherit;font:600 15px var(--sans);cursor:pointer}
+.hwrow.miss{outline:2px solid var(--bad);outline-offset:4px;border-radius:6px}
+.danger{color:var(--bad)}
+.ph .w{position:absolute;left:0;right:0;bottom:0;font-size:12px;font-weight:600;background:var(--warn);color:#fff;text-align:center;padding:1px}
 .camera{position:relative;overflow:hidden}
 .camera input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
 .hwrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .hwrow:last-child{border-bottom:0}
 .hwrow .ex{grid-column:1/-1}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font:600 14px var(--mono);cursor:pointer;color:var(--ink)}
+.chip{min-height:44px;min-width:48px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font:600 14px var(--mono);cursor:pointer;color:var(--ink)}
+.chip.why{font-family:var(--sans);font-weight:500}
 .chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .chip.done{border-color:var(--ok);color:var(--ok)}
 .sumgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
@@ -106,7 +112,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13.5px}
 table.t td,table.t th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 table.t th{color:var(--mute);font-weight:500;font-size:12px}
 .scroll{overflow-x:auto}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;font-weight:500;z-index:20;max-width:90vw;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;font-weight:500;z-index:60;pointer-events:none;max-width:90vw;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;display:flex;align-items:flex-end;justify-content:center;padding:16px}
 .sheet .in{background:var(--panel);border-radius:14px;padding:16px;width:min(560px,100%);max-height:90vh;overflow:auto}
 .testbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mute);margin:6px 0 2px}
@@ -120,6 +126,12 @@ table.t th{color:var(--mute);font-weight:500;font-size:12px}
 .cambar{display:flex;align-items:center;gap:14px;padding:14px max(16px,env(safe-area-inset-left,0px)) calc(14px + env(safe-area-inset-bottom,0px));background:#111}
 .camthumbs{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto}
 .camthumbs img{width:54px;height:42px;object-fit:cover;border-radius:5px;border:1px solid #444;flex:none}
+.mk{position:fixed;inset:0;z-index:45;background:#000;display:flex;flex-direction:column}
+.mk .pic{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px}
+body:has(.mk) .toast{bottom:auto;top:calc(52px + env(safe-area-inset-top,0px))}
+.mk canvas{max-width:100%;max-height:100%;touch-action:none;cursor:crosshair}
+.mk .tip{padding:calc(12px + env(safe-area-inset-top,0px)) 16px 4px;text-align:center;font-weight:600}
+.mk .row{padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#111;justify-content:center}
 .shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;background:#e9e9e9;cursor:pointer;flex:none}
 .shutter:active{background:#bbb}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -130,6 +142,8 @@ table.t th{color:var(--mute);font-weight:500;font-size:12px}
   --ok:#3fbf7f; --ok-soft:#194b37; --bad:#ef5b4c; --bad-soft:#542822; --warn:#ffc36b; --warn-soft:#553716; --info:#5aa9e6; --info-soft:#193c57;
   --sans:Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif; --r:14px; color-scheme:dark }
 h1,h2,.brand{font-family:"Space Grotesk",Inter,sans-serif}
+.banner.bad{color:#ffcfc9}
+@media (max-width:520px){ .lirow .pill{display:none} .lirow .tag{min-width:40px!important} }
 </style>
 
 <div class="wrap">
@@ -151,7 +165,8 @@ h1,h2,.brand{font-family:"Space Grotesk",Inter,sans-serif}
    Pallet first: start a pallet -> tick what's on it (all count as passed) -> mark only the failed ones -> pallet photos -> label? -> at Send: truck photo or skip.
    - MODE "demo": everything stays in this browser (sample jobs, a pretend server and a pretend office PC).
    - MODE "live": the same page served by the PWC QC Google script (Index.html sets window.PWC_QC_CONFIG = {mode:"live"}); calls go through google.script.run.
-   - MODE "app": the same page inside the Android APK (Capacitor). Calls go to the Google script's web app link (doPost, actions t*); the link + key word are typed once on the tablet.
+   - MODE "app": the same page inside the Android APK (Capacitor) and the iPhone web app. Calls go to the Shop Schedule link this device already has
+     (script v38, qcPair / qcCall). The Lead PIN is typed once per tablet and gives it its own QC sign in.
    One self-contained file -> can be packed into an Android APK later as-is.
    ============================================================ */
 const MODE = (window.PWC_QC_CONFIG && window.PWC_QC_CONFIG.mode) || "demo";
@@ -161,15 +176,17 @@ const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const fmtT = t => { const d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate() + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const roomT = r => /^room\b/i.test(r || "") ? r : "Room " + (r || "-");   // "Room 201" is not shown as "Room Room 201"
 const STD_HW = ["Grommet", "Brackets", "Shelf Clip", "Extra Key", "Alum. Counter Support", "Screw For Alum Angle To Counter-Top", "Extra Feet", "Leg Adjustment Tool", "Extra Toe Clip", "Biscuit Joint", "Field Seam Kit", "Aluminum Angle"];
 
 /* ---------- storage: IndexedDB (falls back to memory) ---------- */
+const PRACTICE = !!(window.PWC_QC_CONFIG && window.PWC_QC_CONFIG.practice);   /* the real app with sample jobs (qc.html?practice=1): its own storage, nothing is sent */
 const Store = (() => {
-  let db = null, mem = {};
-  const open = () => new Promise(res => { try { const r = indexedDB.open("pwc_qc", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => res(); } catch (e) { res(); } });
+  let db = null, mem = {}, bad = false;
+  const open = () => new Promise(res => { try { const r = indexedDB.open(PRACTICE ? "pwc_qc_practice" : "pwc_qc", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => res(); } catch (e) { res(); } });
   const get = k => new Promise(res => { if (!db) return res(mem[k]); try { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(mem[k]); } catch (e) { res(mem[k]); } });
-  const set = (k, v) => new Promise(res => { mem[k] = v; if (!db) return res(); try { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = () => res(); tx.onerror = () => res(); } catch (e) { res(); } });
-  return { open, get, set };
+  const set = (k, v) => new Promise(res => { mem[k] = v; if (!db) return res(); try { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = () => { bad = false; res(); }; tx.onerror = tx.onabort = () => { bad = true; res(); }; } catch (e) { bad = true; res(); } });
+  return { open, get, set, isBad: () => bad };
 })();
 
 /* ---------- sample jobs (what the office PC sends from A:) ---------- */
@@ -230,27 +247,42 @@ function eachPhoto(rep, cb) {
   if (rep.hw) { rep.hw.items.forEach(x => (x.photos || []).forEach((p, i) => cb(p, `HW_${x.name}_${i + 1}.jpg`))); (rep.hw.special.photos || []).forEach((p, i) => cb(p, `HW_special_${i + 1}.jpg`)); (rep.hw.loadedPhotos || []).forEach((p, i) => cb(p, `HW_truck_${i + 1}.jpg`)); (rep.hw.extraPhotos || []).forEach((p, i) => cb(p, `HW_extra_${i + 1}.jpg`)); }
   (rep.loadQ || []).forEach(q => (q.printPhoto || []).forEach((p, i) => cb(p, `Load${q.load}_install_print_${i + 1}.jpg`)));
 }
-/* APK: POST to the web app link (Capacitor's native HTTP, so no browser limits) */
-async function postCall(action, extra) {
-  let r; try { r = await fetch(ST.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ key: ST.key, action }, extra || {})) }); }
-  catch (e) { throw new Error("No connection"); }
-  let j; try { j = await r.json(); } catch (e) { throw new Error("No connection"); }
-  if (!j.ok) { const e = new Error(j.error || "Error"); e.server = true; throw e; } return j;
+/* app: POST to the Shop Schedule link. e.server = the office answered no, e.pin = this tablet must enter the PIN again, neither = no connection */
+const apiLink = () => { try { return localStorage.getItem("pwc_api") || ""; } catch (e) { return ""; } };
+async function post(fn, args, pin) {
+  let t, tm; const slow = new Promise((_, rej) => { tm = setTimeout(() => rej(new Error("slow")), 120000); });
+  try { t = await Promise.race([fetch(apiLink(), { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ phone: 1, pin: pin || "", fn, args }) }).then(r => r.text()), slow]); }
+  catch (e) { throw new Error("No connection"); } finally { clearTimeout(tm); }
+  let j; try { j = JSON.parse(t); } catch (e) { throw new Error("The office link did not answer"); }
+  if (!j.ok) { const e = new Error(j.error === "Unknown action." ? "QC is not turned on in the Shop Schedule yet (needs version 38)." : j.error || "Error"); e.server = true; e.pin = /^QC sign in/.test(j.error || ""); throw e; }
+  return j.data;
 }
-const call = (fn, ...a) => MODE === "app" ? postCall({ qcJobs: "tJobs", qcReports: "tReports", qcPhoto: "tPhoto", qcSubmit: "tSubmit", qcCheck: "ping" }[fn], ({ qcJobs: () => ({}), qcReports: () => ({ job: a[1] }), qcPhoto: () => ({ id: a[1], name: a[2], data: a[3] }), qcSubmit: () => ({ report: a[1] }), qcCheck: () => ({}) })[fn]()) : gsr(fn, ...a);
+const qcPost = (action, extra) => post("qcCall", [ST.key, action, extra || {}]);
+const call = (fn, ...a) => MODE === "app" ? qcPost({ qcReports: "reports", qcPhoto: "photo", qcSubmit: "submit" }[fn], ({ qcReports: () => ({ job: a[1] }), qcPhoto: () => ({ id: a[1], name: a[2], data: a[3], job: a[4] }), qcSubmit: () => ({ report: a[1] }) })[fn]()) : gsr(fn, ...a);
 async function liveCall(what, arg) {
   const key = ST.key;
+  if (what === "jobs" && MODE === "app") {   /* lists and reports in one answer */
+    const r = await qcPost("jobs", { all: ST.allJobs, jobs: ST.jobs.filter(j => j.other).map(j => j.name).concat(Object.keys(ST.drafts)) });
+    ST.listsT = r.t || 0; ST.hidden = r.hidden || 0; ST.reps = r.reports || {}; saveReps(); return r.jobs || [];
+  }
   if (what === "jobs") { const r = await call("qcJobs", key); ST.listsT = r.t || 0; return r.jobs || []; }
   if (what === "reports") { const r = await call("qcReports", key, arg.job); return r.reports || []; }
   if (what === "send") {
     const list = []; eachPhoto(arg, (p, name) => { p.name = p.name || name.replace(/[\\/:*?"<>|]+/g, "_"); if (p.data && !p.file) list.push(p); });
-    let n = 0; for (const p of list) { const r = await call("qcPhoto", key, arg.id, p.name, p.data); p.file = r.file; p.data = ""; n++; persist(); }
-    /* the two PDFs go up the same way as a photo; a PDF that will not go up never holds the report back (the office PC makes its own QC PDF) */
+    let n = 0; for (const p of list) { const r = await call("qcPhoto", key, arg.id, p.name, p.data, arg.job); p.file = r.file; p.data = ""; n++; persist(); ST.prog = n < list.length ? `${n + 1} of ${list.length}` : ""; if (!SEND) drawTag(); }
+    /* the two PDFs go up the same way as a photo; a PDF the office refuses 3 times no longer holds the report back (the office PC makes its own QC PDF) */
     const D = ST.docs.find(x => x.id === arg.id);
-    if (D) for (const f of D.files) { if (f.file || f.refused) continue; try { const r = await call("qcPhoto", key, arg.id, f.name, "data:application/pdf;base64," + f.b64); f.file = r.file; } catch (e) { if (e.server || (f.tries = (f.tries || 0) + 1) >= 3) f.refused = e.message || "refused"; } await saveDocs(); }
-    const slim = JSON.parse(JSON.stringify(arg)); eachPhoto(slim, p => { delete p.data; }); delete slim.sig;   /* the signature is in the QC report PDF */
+    if (D) {
+      let again = null;
+      for (const f of D.files) { if (f.file || f.refused) continue;
+        try { const r = await call("qcPhoto", key, arg.id, f.name, "data:application/pdf;base64," + f.b64, arg.job); f.file = r.file; }
+        catch (e) { if (!e.server || e.pin) throw e; f.tries = (f.tries || 0) + 1; if (f.tries >= 3) f.refused = e.message; else again = e; }
+        await saveDocs(); }
+      if (again) throw again;
+    }
+    const slim = JSON.parse(JSON.stringify(arg)); eachPhoto(slim, p => { delete p.data; }); for (const k of ["sig", "err", "tries", "nextT"]) delete slim[k];   /* the signature is in the QC report PDF */
     slim.docs = D ? D.files.filter(f => f.file).map(f => ({ kind: f.kind, name: f.name, file: f.file })) : [];
-    await call("qcSubmit", key, slim); return { ok: true, photos: n };
+    await call("qcSubmit", key, slim); arg.slim = slim; return { ok: true, photos: n };
   }
 }
 let SRV = null; async function srv() { if (!SRV) SRV = (await Store.get("demoServer")) || demoServerStart(); if (!SRV.labels) SRV.labels = []; return SRV; }
@@ -284,9 +316,16 @@ const failedIn = rep => (rep.items || []).filter(i => i.pass === false);
 
 /* ---------- tablet state ---------- */
 const ST = { view: "tablet", screen: "jobs", job: null, load: 1, drafts: {}, outbox: [], sentLog: [], jobs: [], reps: {}, manual: {}, recent: [], offline: false, listsT: 0,
-  form: null, pallet: null, queue: null, pick: null, filter: "todo", allLoads: false, search: "", sel: null };
+  form: null, pallet: null, queue: null, pick: null, filter: "todo", allLoads: false, search: "", sel: null, hidden: 0, allJobs: false };
 let saveT = null;
-function persist() { clearTimeout(saveT); saveT = setTimeout(() => Store.set("tablet", { drafts: ST.drafts, outbox: ST.outbox, sentLog: ST.sentLog.slice(-50), jobs: ST.jobs.filter(j => !j.other).length ? ST.jobs : ST.jobs, manual: ST.manual, recent: ST.recent, listsT: ST.listsT }), 250); }
+const SEND = MODE === "app" && /[?&]send=1/.test(location.search);   /* opened unseen by the Shop screens, only to send what is waiting */
+function persist() { clearTimeout(saveT); saveT = setTimeout(saveNow, 250); }
+async function saveNow() {
+  clearTimeout(saveT); await Store.set("waiting", ST.outbox.length);
+  if (!SEND) return Store.set("tablet", { drafts: ST.drafts, outbox: ST.outbox, sentLog: ST.sentLog.slice(-50), jobs: ST.jobs, manual: ST.manual, recent: ST.recent, listsT: ST.listsT, hidden: ST.hidden });
+  const t = (await Store.get("tablet")) || {}; t.outbox = ST.outbox; t.sentLog = ST.sentLog.slice(-50); return Store.set("tablet", t);   /* never touches a report somebody is filling in */
+}
+const saveReps = () => Store.set("reps", ST.reps);   /* so check marks and pallet numbers are right without Wi-Fi too */
 const job = () => ST.jobs.find(j => j.name === ST.job);
 /* ---------- papers made at Send: QC report PDF + checked-off Shipping Check List PDF (qcdocs.js) ----------
    Kept on this tablet (last 8 reports) so they can be printed again, saved to the tablet's Download folder in the app,
@@ -316,7 +355,8 @@ async function printDoc(f) {
 function downloadDoc(f) { const u = URL.createObjectURL(new Blob([fromB64(f.b64)], { type: "application/pdf" })), a = document.createElement("a"); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 const draft = () => ST.drafts[ST.job] || (ST.drafts[ST.job] = { id: "r_" + uid(), job: ST.job, items: [], hw: null, pallets: [], loadQ: [], started: Date.now() });
 const palUsed = p => !!(p.keys.length || p.photos.length || p.label != null || p.loaded || p.toLoad);
-const hasDraft = name => { const d = ST.drafts[name]; return !!d && !!(d.items.length || d.hw || d.pallets.some(palUsed)); };
+const hwEmpty = h => !h || (!h.items.some(x => x.val || x.photos.length || x.custom || x.keyNo) && !h.special.text && !h.special.photos.length && h.loaded == null && !h.extraPhotos.length && !h.loadedPhotos.length && !h.note);
+const hasDraft = name => { const d = ST.drafts[name]; return !!d && !!(d.items.length || !hwEmpty(d.hw) || d.pallets.some(palUsed)); };
 const itemsOf = j => j.cabinets.concat(j.parts, ST.manual[j.name] || []);
 const itemById = (j, k) => itemsOf(j).find(i => i.id === k);
 function liveStatus(j) {   /* sent reports + reports waiting to send + this report */
@@ -326,7 +366,6 @@ function liveStatus(j) {   /* sent reports + reports waiting to send + this repo
 function itemState(it, S) {
   const s = S.items[it.id]; if (!s) return { cls: "", mark: "○", label: "to QC", done: false, failed: false };
   if (s.last && s.last.pass === false) return { cls: "bad", mark: "✕", label: "failed", done: false, failed: true, s };
-  const need = it.qty || 1; if (s.passCount < need) return { cls: "warn", mark: "◐", label: `${s.passCount} of ${need}`, done: false, failed: false, s };
   return { cls: "ok", mark: "✔", label: s.loaded ? "loaded" : "passed", done: true, failed: false, loaded: s.loaded, s, rechecked: !!s.failedOnce };
 }
 const palletOf = (k, S) => { for (const n in S.pallets) if (S.pallets[n].keys.includes(k)) return n; return ""; };
@@ -334,8 +373,11 @@ const sortP = arr => arr.sort((a, b) => a.localeCompare(b, undefined, { numeric:
 function nextPalletName(j) { const S = liveStatus(j); const used = Object.keys(S.pallets).map(p => +String(p).replace(/\D/g, "") || 0); return "P-" + String(Math.max(0, ...used) + 1).padStart(2, "0"); }
 function draftPallet(name, load) { const d = draft(); let p = d.pallets.find(x => x.pallet === name); if (!p) { p = { pallet: name, load: load || ST.load, keys: [], photos: [], label: null, loaded: false, loadPhotos: [], loadKeys: [], truck: "" }; d.pallets.push(p); } return p; }
 
-function toast(m, ms) { document.querySelectorAll(".toast").forEach(t => t.remove()); const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2600); }
-function sheet(html, wire) { const d = document.createElement("div"); d.className = "sheet"; d.innerHTML = `<div class="in" role="dialog">${html}</div>`; document.body.appendChild(d); d.addEventListener("click", e => { if (e.target === d || e.target.hasAttribute("data-close")) d.remove(); }); wire && wire(d); return d; }
+function toast(m, ms) { if (SEND) return; document.querySelectorAll(".toast").forEach(t => t.remove()); const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2600); }
+function sheet(html, wire) { const d = document.createElement("div"); d.className = "sheet"; d.innerHTML = `<div class="in" role="dialog">${html}</div>`; document.body.appendChild(d); let typed = false; d.addEventListener("input", () => typed = true); d.addEventListener("click", e => { if (e.target.hasAttribute("data-close") || (e.target === d && !typed)) d.remove(); }); wire && wire(d); return d; }
+
+/* ask before something is thrown away */
+function ask(title, text, yes, fn) { sheet(`<h2 style="margin-top:0">${esc(title)}</h2><p class="sub">${esc(text)}</p><div class="row"><button class="btn danger" id="askYes">${esc(yes)}</button><button class="btn primary" data-close>Keep it</button></div>`, sh => { $("askYes").onclick = () => { sh.remove(); fn(); }; }); }
 
 /* ---------- photos: shrink to 1600px JPEG, warn if dark or blurry ---------- */
 function readPhoto(file) {
@@ -358,29 +400,52 @@ function photoFrom(src, sw, sh) {
       const mean = sum / (s * s), sharp = lap2 / n - (lap / n) ** 2;
       return { id: uid(), data, w, h, warn: mean < 45 ? "Too dark" : sharp < 40 ? "Blurry" : "" };
 }
+/* draw on a photo with a finger: red line with a white edge, saved into the picture itself so the PDF, the office and the email folder all show it */
+function markPhoto(p, done, title) {
+  const ov = document.createElement("div"); ov.className = "mk"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Circle the problem");
+  ov.innerHTML = `<div class="tip">${esc(title || "Circle the problem with your finger")}</div><div class="pic"><canvas id="mkC"></canvas></div><div class="row"><button class="btn" id="mkUndo" disabled>Undo</button><button class="btn" id="mkNo">No circle</button><button class="btn primary" id="mkOk" disabled>Save circle</button></div>`;
+  const im = new Image(), cv = ov.querySelector("canvas"), cx = cv.getContext("2d"), L = []; let cur = null;
+  const end = () => { if (!ov.isConnected) return; ov.remove(); done(); }; ov.end = end;
+  const draw = () => { cx.drawImage(im, 0, 0); const w = Math.max(5, Math.max(cv.width, cv.height) / 110); cx.lineCap = cx.lineJoin = "round";
+    for (const [c, k] of [["#fff", 1.9], ["#e5140a", 1]]) for (const l of L) { cx.strokeStyle = c; cx.lineWidth = w * k; cx.beginPath(); l.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke(); }
+    $("mkUndo").disabled = $("mkOk").disabled = !L.length; };
+  im.onerror = end; im.onload = () => { cv.width = im.width; cv.height = im.height; document.body.appendChild(ov); draw(); };
+  const pt = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; };
+  cv.onpointerdown = e => { if (cur) return; e.preventDefault(); cur = [pt(e)]; try { cv.setPointerCapture(e.pointerId); } catch (x) {} };
+  cv.onpointermove = e => { if (!cur) return; cur.push(pt(e)); if (cur.length === 2) L.push(cur); draw(); };
+  cv.onpointerup = cv.onpointercancel = () => { cur = null; };
+  ov.querySelector("#mkUndo").onclick = () => { L.pop(); draw(); };
+  ov.querySelector("#mkNo").onclick = end;
+  ov.querySelector("#mkOk").onclick = () => { p.data = cv.toDataURL("image/jpeg", 0.82); p.marked = (p.marked || 0) + 1; persist(); end(); };
+  im.src = p.data;
+}
+/* new photos of a failed item: one after the other */
+function markEach(list, done) { const n = list.length; let i = 0; const next = () => { if (i >= n) return done(); const p = list[i++]; markPhoto(p, next, `Circle the problem with your finger${n > 1 ? ` (photo ${i} of ${n})` : ""}`); }; next(); }
 let PHS = {};
 /* 📷 Camera = one shot, you stay on this screen (tap again for the next). 🖼 Pick several = choose many from the gallery at once. */
 function photoBlock(arr, label) {
   const k = "ph" + uid(); PHS[k] = arr;
-  return `<div class="photos">${arr.map((p, i) => `<div class="ph">${p.data ? `<img src="${p.data}" alt="${esc(label)} ${i + 1}">` : `<span class="phx">photo</span>`}${p.warn ? `<div class="w">${esc(p.warn)}</div>` : ""}<button class="x" data-phdel="${k}:${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join("")}
+  return `<div class="photos">${arr.map((p, i) => `<div class="ph">${p.data ? `<img src="${p.data}" alt="${esc(label)} ${i + 1}, tap to see it big" data-phsee="${k}:${i}">` : `<span class="phx">photo</span>`}${p.warn || p.marked ? `<div class="w" ${p.marked ? `style="background:var(--bad)"` : ""}>${p.marked ? "Circled" : esc(p.warn)}</div>` : ""}<button class="x" data-phdel="${k}:${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join("")}
     <button type="button" class="btn small" data-cam="${k}">📷 Camera</button><input type="file" accept="image/*" capture="environment" data-phadd="${k}" hidden aria-label="${esc(label)}: camera">
     <span class="btn camera small">🖼 Pick several<input type="file" accept="image/*" multiple data-phadd="${k}" aria-label="${esc(label)}: pick several"></span>
     ${arr.length ? `<span class="sub">${plural(arr.length, "photo")}</span>` : ""}</div>`;
 }
 function rowCam(arr, label) { const k = "ph" + uid(); PHS[k] = arr;
   return `<button type="button" class="btn small rowcam" data-cam="${k}" aria-label="Take a picture of ${esc(label)}">📷${arr.length ? " " + arr.length : ""}</button><input type="file" accept="image/*" capture="environment" data-phadd="${k}" hidden aria-label="${esc(label)}: camera">`; }
-function wirePhotos(root, redraw) {
+function wirePhotos(root, redraw, failed) {   /* failed = the photos of an item that did not pass: ask to circle the problem */
+  const added = (arr, from) => { persist(); redraw(); const neu = arr.slice(from).filter(p => p.data); if (failed && failed === arr && neu.length) markEach(neu, redraw); };
   root.querySelectorAll("[data-phadd]").forEach(inp => inp.onchange = async () => {
-    const arr = PHS[inp.dataset.phadd]; const files = [...inp.files]; if (!files.length) return; let warn = "";
+    const arr = PHS[inp.dataset.phadd]; const files = [...inp.files], from = arr.length; if (!files.length) return; let warn = "";
     for (const f of files) { try { const p = await readPhoto(f); arr.push(p); if (p.warn) warn = p.warn; } catch (e) { toast(e.message); } }
     if (warn) toast(`A photo looks ${warn.toLowerCase()} - retake it if you can't see the detail.`, 3500);
-    persist(); redraw(); });
+    added(arr, from); });
   root.querySelectorAll("[data-cam]").forEach(b => b.onclick = () => {
     const k = b.dataset.cam, inp = root.querySelector(`input[data-phadd="${k}"][capture]`);
     if (CAM_BLOCKED || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return inp.click();
-    liveCam(PHS[k], redraw);
+    const from = PHS[k].length, arr = PHS[k]; liveCam(arr, () => added(arr, from));
   });
-  root.querySelectorAll("[data-phdel]").forEach(b => b.onclick = () => { const [k, i] = b.dataset.phdel.split(":"); PHS[k].splice(+i, 1); persist(); redraw(); });
+  root.querySelectorAll("[data-phdel],[data-phsee]").forEach(b => b.onclick = () => { const [k, i] = (b.dataset.phdel || b.dataset.phsee).split(":"), arr = PHS[k], p = arr[+i]; if (!p) return;
+    sheet(`${p.data ? `<img class="bigph" src="${p.data}" alt="Photo ${+i + 1}">` : ""}${p.warn ? `<div class="warn" style="margin-bottom:10px">${esc(p.warn)}</div>` : ""}<div class="row">${p.data ? `<button class="btn" id="phMk">⭕ Circle a problem</button>` : ""}<button class="btn danger" id="phRm">Remove photo</button><button class="btn primary" data-close>Keep photo</button></div>`, sh => { if ($("phMk")) $("phMk").onclick = () => { sh.remove(); markPhoto(p, redraw); }; $("phRm").onclick = () => { const at = arr.indexOf(p); if (at >= 0) arr.splice(at, 1); sh.remove(); persist(); redraw(); }; }); });
 }
 /* live camera: tap the big button again and again - every tap is saved - then Done. If the page isn't allowed the live camera, the 📷 button opens the normal camera instead. */
 let CAM_BLOCKED = false;
@@ -407,10 +472,18 @@ function wireSeg(root, name, on) { const g = root.querySelector(`[data-seg="${na
 
 /* ---------- navigation: back in the top bar, at the bottom, and the tablet's own back key ---------- */
 const PARENT = { job: "jobs", pallet: "job", palpick: "pallet", item: null, pick: "job", hw: "job", sign: "job", loadpal: "pallet" };
+const formStr = () => ST.form ? JSON.stringify([ST.form.pass, ST.form.comment, ST.form.pallet, ST.form.photos.map(p => p.id + (p.marked || "")), (ST.form.labelPhoto || []).map(p => p.id)]) : "";
+function leaveForm(go2) {   /* an item that was changed but not saved: ask first */
+  if (ST.screen !== "item" || !ST.form || formStr() === ST.formWas) return go2();
+  sheet(`<h2 style="margin-top:0">Save ${esc(ST.form.num)}?</h2><p class="sub">You changed this item and did not save it.</p><div class="row"><button class="btn primary" id="lfSave">Save</button><button class="btn danger" id="lfNo">Leave without saving</button><button class="btn" data-close>Stay here</button></div>`, sh => {
+    $("lfSave").onclick = () => { sh.remove(); $("save").click(); }; $("lfNo").onclick = () => { sh.remove(); ST.formWas = formStr(); go2(); }; });
+}
 function back() {
   if (ST.view !== "tablet") return;
   const s = ST.screen;
   if (s === "jobs") return;
+  if (s === "item" && ST.form && formStr() !== ST.formWas) return leaveForm(back);
+  if (s === "hw" && hwEmpty(draft().hw)) { draft().hw = null; persist(); }
   if (s === "item") { const F = ST.form; ST.form = null; ST.queue = null; if (F && F.pallet && ST.pallet === F.pallet) return go("pallet", true); if (F && F._edit != null) return go("job", true); return go("pick", true); }
   if (s === "job") { ST.job = null; ST.queue = null; }
   if (s === "pallet") ST.queue = null;
@@ -420,17 +493,27 @@ function go(screen, isBack) {
   ST.screen = screen; render();
   if (!isBack) { try { history.pushState({ qc: 1 }, ""); } catch (e) {} }
 }
-window.addEventListener("popstate", () => { if (document.querySelector(".sheet")) { document.querySelectorAll(".sheet").forEach(s => s.remove()); return; } back(); });
+const stay = () => { try { history.pushState({ qc: 1 }, ""); } catch (e) {} };
+window.addEventListener("popstate", () => {
+  const mk = document.querySelector(".mk"); if (mk) { mk.end(); return stay(); }
+  if (document.querySelector(".cam")) return stay();   /* the camera closes itself, the form stays */
+  if (document.querySelector(".sheet")) { document.querySelectorAll(".sheet").forEach(s => s.remove()); return stay(); }
+  if ((MODE === "app" || PRACTICE) && (ST.screen === "jobs" || ST.screen === "key")) { saveNow().then(() => location.replace("index.html#pwc")); return; }
+  const was = ST.screen; back(); if (ST.screen === was) stay();
+});
+window.addEventListener("pagehide", () => saveNow());
 let wake = null;
 async function keepAwake() { try { if (navigator.wakeLock && !wake) { wake = await navigator.wakeLock.request("screen"); wake.addEventListener("release", () => wake = null); } } catch (e) {} }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && ST.job) keepAwake(); });
 
 /* ================= SCREENS ================= */
 const TITLES = { jobs: "", job: () => job() ? job().name : "", pallet: () => ST.pallet ? `Pallet ${ST.pallet}` : "", palpick: () => `${ST.pallet} · pick what's on it`, item: () => ST.form ? `${ST.form.pallet ? ST.form.pallet + " · " : ""}${ST.form.num}` : "", pick: "Single check", hw: "Hardware check", sign: "Sign off & send", sent: "Print and save", loadpal: () => `Load ${ST.pallet}` };
+function drawTag() { $("netTag").innerHTML = flushing && ST.prog ? `<span class="pill info">Sending photo ${ST.prog}</span>` : ST.outbox.length ? `<span class="pill warn">${ST.outbox.length} waiting to send</span>` : ""; }
 function render() {
+  if (SEND) return;
   PHS = {};
   $("tabTablet").classList.toggle("on", ST.view === "tablet"); $("tabOffice").classList.toggle("on", ST.view === "office");
-  $("netTag").innerHTML = ST.outbox.length ? `<span class="pill warn">${ST.outbox.length} waiting to send</span>` : "";
+  drawTag();
   const inTab = ST.view === "tablet" && ST.screen !== "jobs" && ST.screen !== "key";
   $("hdrBack").hidden = !inTab; const tt = TITLES[ST.screen]; $("hdrTitle").textContent = ST.view === "tablet" ? (typeof tt === "function" ? tt() : tt || "") : "";
   const app = $("app");
@@ -438,45 +521,53 @@ function render() {
   ({ key: scrKey, jobs: scrJobs, job: scrJob, pallet: scrPallet, palpick: scrPalPick, item: scrItem, pick: scrPick, hw: scrHw, sign: scrSign, sent: scrSent, loadpal: scrLoadPal }[ST.screen] || scrJobs)(app);
   window.scrollTo(0, 0);
 }
-function outboxBanner() {
-  if (!ST.outbox.length) return "";
-  return `<div class="banner warn"><b>${plural(ST.outbox.length, "report")} waiting to send.</b><span class="grow">Keep this app open and don't clear the browser - it sends by itself when Wi-Fi is back.</span><button class="btn small" id="sendNow">Send now</button></div>`;
+function outboxBanner() { return (Store.isBad() ? `<div class="banner bad"><b>This tablet could not save.</b> It may be out of space. Keep the app open, send this report, then free some space.</div>` : "") + waitBanner(); }
+function waitBanner() {
+  if (!ST.outbox.length || ST.tap) return "";
+  const bad = ST.outbox.filter(r => r.err), n = plural(ST.outbox.length, "report");
+  if (MODE === "app" && !ST.key) return ST.screen === "key" ? `<div class="banner warn"><b>${n} waiting to send.</b> Enter the PIN and they go out.</div>` : `<div class="banner warn"><b>${n} waiting to send.</b><span class="grow">This tablet needs the PIN again.</span><button class="btn small" id="pinNow">Enter PIN</button></div>`;
+  return `<div class="banner ${bad.length ? "bad" : "warn"}"><b>${n} waiting to send.</b><span class="grow">${bad.length ? bad.map(r => `${esc(r.job)}: the office answered "${esc(r.err)}"`).join("<br>") + "<br>It is saved here and the tablet keeps trying." : "Saved on this tablet. It sends by itself when the Wi-Fi is back, as long as the app is open."}</span><button class="btn small" id="sendNow">Send now</button></div>`;
 }
 const bottomBack = () => `<div class="row" style="margin-top:14px"><button class="btn ghost" data-back>‹ Back</button></div>`;
-function wireCommon(app) { const b = $("sendNow"); if (b) b.onclick = () => flushOutbox(); app.querySelectorAll("[data-back]").forEach(x => x.onclick = back); }
+function wireCommon(app) { const b = $("sendNow"); if (b) b.onclick = () => flushOutbox("tap"); const k = $("pinNow"); if (k) k.onclick = () => go("key"); app.querySelectorAll("[data-back]").forEach(x => x.onclick = back); }
 
-/* 0. Key word (live, first time) */
+const PRACT = `<a class="btn big" id="practice" href="qc.html?practice=1">Practice first</a><div class="sub" style="margin-top:6px">Sample jobs, no PIN. Nothing is sent to the office.</div>`;
+/* 0. PIN, once per tablet. The link is the Shop Schedule link this device was set up with. */
 function scrKey(app) {
-  app.innerHTML = `<h1>Set up this tablet</h1><p class="sub">${MODE === "app" ? "Paste the QC link and type the key word once. Ask Martin for both." : "Type the QC key word once. Ask Martin for it."}</p>
-    ${MODE === "app" ? `<label class="f" for="kurl">QC link</label><input type="text" id="kurl" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(ST.url || "")}">` : ""}
-    <label class="f" for="kw">Key word</label><input type="text" id="kw" autocomplete="off" autocapitalize="off">
-    <button class="btn primary big" id="kwGo">Start</button>`;
-  $("kwGo").onclick = async () => { const k = $("kw").value.trim(); if (!k) return; $("kwGo").disabled = true;
-    if (MODE === "app") { const u = $("kurl").value.trim(); if (!/^https:\/\//.test(u)) { $("kwGo").disabled = false; return toast("Paste the QC link (starts with https://)."); } ST.url = u; }
-    try { const old = ST.key; ST.key = k; try { await call("qcCheck", k); } catch (e) { ST.key = old; throw e; } await Store.set("key", k); if (MODE === "app") await Store.set("url", ST.url); await loadLists(); go("jobs"); toast("Tablet ready."); if (MODE === "app") setTimeout(checkAppUpdate, 3000); }
-    catch (e) { $("kwGo").disabled = false; toast(e.server ? "That key word is wrong." : "No connection - check the Wi-Fi.", 4000); } };
+  if (MODE === "app" && !apiLink()) { app.innerHTML = `${outboxBanner()}<h1>Set up this tablet first</h1><p class="sub">Scan the setup QR on the Shop screen. Then come back here and enter the PIN.</p><a class="btn primary big" href="index.html#pwc">Go to setup</a>${PRACT}`; return; }
+  app.innerHTML = `${outboxBanner()}<h1>Enter the PIN</h1><p class="sub">Once on this tablet. Use the Lead PIN from the Shop Schedule.</p>
+    <label class="f" for="kw">PIN</label><input type="password" inputmode="numeric" id="kw" maxlength="8" autocomplete="off" style="max-width:220px;font-size:22px;letter-spacing:.2em">
+    <div class="bad" id="kwErr" role="alert" style="margin-top:8px"></div><button class="btn primary big" id="kwGo">Start QC</button>${PRACT}`;
+  const start = async () => { const pin = $("kw").value.trim(); if (!pin) return; $("kwGo").disabled = true; $("kwErr").textContent = "";
+    try {
+      let dev = await Store.get("dev"); if (!dev) { dev = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join(""); await Store.set("dev", dev); }
+      const r = await post("qcPair", [dev], pin); ST.key = r.token; await Store.set("key", r.token); await loadLists(); go("jobs", true); toast("Tablet ready."); flushOutbox("tap"); setTimeout(checkAppUpdate, 3000);
+    } catch (e) { $("kwGo").disabled = false; $("kw").value = ""; $("kwErr").textContent = e.server ? e.message : e.message + ". Check the Wi-Fi and try again."; } };
+  $("kwGo").onclick = start; $("kw").onkeydown = e => { if (e.key === "Enter") start(); };
 }
 /* 1. Jobs */
 function scrJobs(app) {
   const q = norm(ST.search);
   const list = ST.jobs.filter(j => !q || norm(j.name).includes(q));
-  app.innerHTML = `${MODE === "demo" ? `<div class="banner info"><span class="grow"><b>Test mode.</b> Sample jobs, nothing leaves this browser. The <b>Office (test)</b> tab shows what the office PC gets.</span></div>
+  app.innerHTML = `${MODE === "demo" ? `<div class="banner info"><span class="grow"><b>${PRACTICE ? "Practice" : "Test mode"}.</b> Sample jobs, nothing is sent. The <b>Office (test)</b> tab shows what the office PC gets.</span></div>
     <div class="testbar"><label><input type="checkbox" id="offT" ${ST.offline ? "checked" : ""}> Pretend there's no Wi-Fi</label><button class="btn small ghost" id="resetT">Reset test data</button></div>` : ""}
     ${outboxBanner()}
-    <h1>Jobs</h1><div class="sub">Lists from the office PC · ${ST.listsT ? "sent " + fmtT(ST.listsT) : "not sent yet"} <button class="btn small ghost" id="refresh">Refresh</button></div>
+    <h1>Jobs</h1><div class="sub">Lists from the office PC · ${ST.listsT ? "sent " + fmtT(ST.listsT) : "not sent yet"} <button class="btn small ghost" id="refresh" ${ST.busy ? "disabled" : ""}>${ST.busy ? "Loading…" : "Refresh"}</button></div>
     <label class="f" for="jobQ">Find a job</label><input type="search" id="jobQ" placeholder="Type customer or project" value="${esc(ST.search)}">
     <div class="list" style="margin-top:10px">${list.map(j => { const S = liveStatus(j); const all = itemsOf(j); const done = all.filter(it => itemState(it, S).done).length;
       return `<button class="li" data-job="${esc(j.name)}"><span class="t"><b>${esc(j.name)}</b><span>${S.reports && (ST.reps[j.name] || []).length ? `Last QC ${fmtT(S.lastT)} ${esc(S.lastBy)} · ${done} of ${all.length} done` : j.hasList ? "No QC yet" : "Other job / no list"}${hasDraft(j.name) ? " · <b class='warn'>report started</b>" : ""}</span></span>
-        ${j.hasList ? `<span class="pill ok">Packing list ✔</span>` : `<span class="pill warn">⚠ No packing list</span>`}</button>`; }).join("") || `<div class="li mute">No job matches "${esc(ST.search)}".</div>`}</div>
+        ${j.hasList ? `<span class="pill ok">Packing list ✔</span>` : `<span class="pill warn">⚠ No packing list</span>`}</button>`; }).join("") || `<div class="li mute" style="cursor:default">${q ? `No job matches "${esc(ST.search)}".` : ST.busy ? "Loading the jobs…" : "No jobs yet. The office PC sends them from the PWC app. Tap Refresh, or start with + Other job."}</div>`}</div>
+    ${ST.hidden ? `<div class="sub" style="margin-top:8px">${plural(ST.hidden, "other folder")} on A: not shown, because there is no packing list, delivery date or PWC app job in it. <button class="btn small ghost" id="allJobs">Show all folders</button></div>` : ""}
     <button class="btn" style="margin-top:12px" id="otherJob">+ Other job (not on the list)</button>
     ${ST.docs.length ? `<h2 style="margin-top:20px">Print again</h2><div class="sub">The last reports sent from this tablet.</div><div class="list" style="margin-top:8px">${ST.docs.slice().reverse().map(D => `<button class="li" data-doc="${esc(D.id)}"><span class="mark">🖨</span><span class="t"><b>${esc(D.job)}</b><span>${esc(D.by)} · ${fmtT(D.t)} · ${D.files.length === 2 ? "QC report + Shipping Check List" : "QC report"}</span></span></button>`).join("")}</div>` : ""}
-    ${MODE === "app" ? `<div class="sub" style="margin-top:18px">PWC QC app ${esc((window.PWC_QC_BUILD || {}).version || "")} · <a href="#" id="chgLink">change QC link / key word</a> · <a href="#" id="chkUp">check for update</a></div>` : ""}`;
+    ${MODE === "app" ? `<div class="sub" style="margin-top:18px">PWC QC app ${esc((window.PWC_QC_BUILD || {}).version || "")} · <a href="#" id="chgLink">enter the PIN again</a> · <a href="#" id="chkUp">check for update</a> · <a href="qc.html?practice=1">practice</a></div>` : ""}`;
   app.querySelectorAll("[data-job]").forEach(b => b.onclick = () => openJob(b.dataset.job));
   app.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => { ST.sent = b.dataset.doc; go("sent"); });
   if ($("chgLink")) $("chgLink").onclick = e => { e.preventDefault(); go("key"); };
   if ($("chkUp")) $("chkUp").onclick = e => { e.preventDefault(); toast("Checking…"); checkAppUpdate(); };
   $("jobQ").oninput = e => { ST.search = e.target.value; const pos = e.target.selectionStart; scrJobs(app); const n = $("jobQ"); n.focus(); n.setSelectionRange(pos, pos); };
-  $("refresh").onclick = async () => { await loadLists(); render(); toast("Lists updated."); };
+  $("refresh").onclick = async () => { if (await loadLists()) toast("Lists updated."); };
+  if ($("allJobs")) $("allJobs").onclick = () => { ST.allJobs = true; loadLists(); };
   $("otherJob").onclick = () => sheet(`<h2 style="margin-top:0">Other job</h2><p class="sub">For a job that isn't on the list yet. The office fixes the name when it files the report.</p>
     <label class="f" for="ojN">Customer - Project</label><input type="text" id="ojN" placeholder="e.g. Pepper - Elgin Library">
     <div class="row" style="margin-top:14px"><button class="btn primary" id="ojGo">Start QC</button><button class="btn" data-close>Cancel</button></div>`, sh => {
@@ -486,7 +577,12 @@ function scrJobs(app) {
       $("rsGo").onclick = async () => { SRV = demoServerStart(); await Store.set("demoServer", SRV); ST.drafts = {}; ST.outbox = []; ST.sentLog = []; ST.manual = {}; await loadLists(); persist(); sh.remove(); render(); toast("Test data reset."); }; });
   wireCommon(app);
 }
-async function openJob(name) { ST.job = name; try { ST.reps[name] = await API.reports(name); } catch (e) {} ST.load = firstOpenLoad(job()); keepAwake(); go("job"); }
+async function openJob(name) {
+  ST.job = name; const known = ST.reps[name], ask1 = API.reports(name).then(r => { const was = JSON.stringify(ST.reps[name] || []); ST.reps[name] = r; if (MODE === "app") saveReps(); return JSON.stringify(r) !== was; }, () => false);
+  if (!known) { toast("Opening…"); await ask1; if (ST.job !== name || ST.screen !== "jobs") return; }   /* pallet numbers depend on what was sent before */
+  ST.load = firstOpenLoad(job()); keepAwake(); go("job");
+  if (known && await ask1 && ST.job === name && ST.screen === "job" && !document.querySelector(".sheet")) { const y = scrollY; render(); scrollTo(0, y); }
+}
 function firstOpenLoad(j) { if (!j || (j.loads || 1) < 2) return 1; const S = liveStatus(j); for (let l = 1; l <= j.loads; l++) if (itemsOf(j).filter(i => (i.load || 1) === l).some(i => !itemState(i, S).loaded)) return l; return 1; }
 
 /* 2. Job page - pallets first */
@@ -508,25 +604,26 @@ function scrJob(app) {
     <div class="sub" style="margin-top:8px">Not on a pallet yet: ${plural(loose.filter(i => i.kind === "cab").length, "cabinet")} · ${plural(loose.filter(i => i.kind === "part").length, "part")}</div>
     </div><div><h2>Other</h2>
     <div class="list">
-      <button class="li" id="goHw"><span class="mark">🔩</span><span class="t"><b>Hardware check list${multi ? ` · Load ${L}` : ""}</b><span>${S0hw ? `<span class="ok">✔ Done</span> by ${esc(S0hw.by)} ${fmtT(S0hw.t)}${S0hw.loaded ? " · shipped" : ""} - once per load` : (j.hardware.length ? `from ${esc(j.hwFrom || "Hardware Picture List")} · ${plural(j.hardware.length, "item")}` : "no Hardware Picture List - standard 12 items")}${d.hw ? " · <span class='ok'>filled in</span>" : ""}</span></span><span class="pill ${S0hw ? "ok" : "acc"}">${S0hw ? "Done" : "Open"}</span></button>
+      <button class="li" id="goHw"><span class="mark">🔩</span><span class="t"><b>Hardware check list${multi ? ` · Load ${L}` : ""}</b><span>${S0hw ? `<span class="ok">✔ Done</span> by ${esc(S0hw.by)} ${fmtT(S0hw.t)}${S0hw.loaded ? " · shipped" : ""} - once per load` : (j.hardware.length ? `from ${esc(j.hwFrom || "Hardware Picture List")} · ${plural(j.hardware.length, "item")}` : "no Hardware Picture List - standard 12 items")}${!hwEmpty(d.hw) ? (d.hw.items.some(x => !x.val) ? " · <span class='warn'>started</span>" : " · <span class='ok'>filled in</span>") : ""}</span></span><span class="pill ${S0hw ? "ok" : "acc"}">${S0hw ? "Done" : "Open"}</span></button>
       <button class="li" id="goPick"><span class="mark">✓</span><span class="t"><b>Single check / re-check</b><span>Find one cabinet or part, e.g. to re-check a failed one</span></span><span class="pill acc">Open</span></button>
     </div>
     <h2>Hanging cleat / toe kick and installation print${multi ? ` · Load ${L}` : ""}</h2>
     ${lq ? `<div class="card"><span class="ok">✔ Done</span> by ${esc(lq.by)} ${fmtT(lq.t)} - cleat / toe kick: <b>${esc(lq.cleat)}</b>, install print: <b>${esc(lq.print)}</b>${lq.hasPhoto ? " 📷" : ""}. <span class="sub">Asked once per load.</span></div>` : `<div class="sub">Asked once per load, on the Sign off page.</div>`}
     <h2>In this report</h2>${draftList(j, d)}
-    </div></div><button class="btn primary big" id="goSign" ${hasDraft(j.name) ? "" : "disabled"}>Sign off &amp; send ›</button>${bottomBack()}`;
+    </div></div><button class="btn primary big" id="goSign" ${hasDraft(j.name) ? "" : "disabled"}>Sign off &amp; send ›</button>${hasDraft(j.name) ? `<button class="btn ghost danger" id="trash" style="margin-top:14px">Throw away this report</button>` : ""}${bottomBack()}`;
   app.querySelectorAll("[data-load]").forEach(b => b.onclick = () => { ST.load = +b.dataset.load; render(); });
   app.querySelectorAll("[data-pal]").forEach(b => b.onclick = () => { ST.pallet = b.dataset.pal; go("pallet"); });
+  if ($("trash")) $("trash").onclick = () => ask("Throw away this report?", "Everything in it that was not sent yet is removed, photos too. Reports already sent stay.", "Throw it away", () => { delete ST.drafts[j.name]; persist(); toast("Report thrown away."); render(); });
   $("newPal").onclick = () => { const n = nextPalletName(j); draftPallet(n, L); persist(); ST.pallet = n; ST.sel = new Set(); go("palpick"); };
-  $("goHw").onclick = () => { if (S0hw && !d.hw) return sheet(`<h2 style="margin-top:0">Hardware already checked</h2><p class="sub">Load ${L} hardware was checked by ${esc(S0hw.by)} ${fmtT(S0hw.t)}${S0hw.loaded ? " and shipped" : ""}. It's done once per load.</p><div class="row"><button class="btn" id="hwAgain">Check again anyway</button><button class="btn primary" data-close>OK</button></div>`, sh => { $("hwAgain").onclick = () => { sh.remove(); go("hw"); }; }); go("hw"); }; $("goPick").onclick = () => { ST.filter = "todo"; ST.search = ""; go("pick"); }; $("goSign").onclick = () => go("sign");
-  app.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { const it = d.items[+b.dataset.edit]; ST.form = JSON.parse(JSON.stringify(it)); ST.form._edit = +b.dataset.edit; go("item"); });
-  app.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { d.items.splice(+b.dataset.del, 1); persist(); render(); });
+  $("goHw").onclick = () => { ST.hwMiss = false; if (S0hw && !d.hw) return sheet(`<h2 style="margin-top:0">Hardware already checked</h2><p class="sub">Load ${L} hardware was checked by ${esc(S0hw.by)} ${fmtT(S0hw.t)}${S0hw.loaded ? " and shipped" : ""}. It's done once per load.</p><div class="row"><button class="btn" id="hwAgain">Check again anyway</button><button class="btn primary" data-close>OK</button></div>`, sh => { $("hwAgain").onclick = () => { sh.remove(); go("hw"); }; }); go("hw"); }; $("goPick").onclick = () => { ST.filter = "todo"; ST.search = ""; go("pick"); }; $("goSign").onclick = () => { ST.showNeed = false; go("sign"); };
+  app.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { const it = d.items[+b.dataset.edit]; ST.form = JSON.parse(JSON.stringify(it)); ST.form._edit = +b.dataset.edit; ST.formWas = formStr(); go("item"); });
+  app.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const it = d.items[+b.dataset.del]; ask(`Take ${it.num} out of this report?`, "Its comment and photos in this report are removed too.", "Take it out", () => { dropItem(it.key); render(); }); });
   wireCommon(app);
 }
 function draftList(j, d) {
   const rows = d.pallets.map(p => `<div class="li" style="cursor:default"><span class="tag" style="min-width:52px">${esc(p.pallet)}</span><span class="t"><b>${plural(p.keys.length, "item")}${p.toLoad ? " · loading" : ""}</b><span>${plural(p.photos.length, "pallet photo")}${p.label === true ? " · 🏷 label wanted" : p.label === false ? " · no label" : ""}</span></span></div>`)
     .concat(d.items.map((it, i) => (it.pass && !it.photos.length && !it.comment && !it.manual && !it.recheck) ? "" : `<div class="li" style="cursor:default"><span class="mark ${it.pass ? "ok" : "bad"}">${it.pass ? "✔" : "✕"}</span><span class="t"><b><span class="tag">${esc(it.num)}</span> ${esc(it.name || "")}</b><span>${it.kind === "cab" ? "Cabinet" : "Part"}${it.room ? " · " + esc(it.room) : ""}${it.pallet ? " · " + esc(it.pallet) : ""}${it.photos.length ? " · " + plural(it.photos.length, "photo") : ""}${it.recheck ? " · re-check" : ""}${it.manual ? " · added by hand" : ""}</span></span><button class="btn small" data-edit="${i}">Edit</button><button class="btn small ghost" data-del="${i}" aria-label="Remove ${esc(it.num)}">✕</button></div>`))
-    .concat(d.hw ? [`<div class="li" style="cursor:default"><span class="mark">🔩</span><span class="t"><b>Hardware check list</b><span>${d.hw.items.filter(x => x.val).length} of ${d.hw.items.length} answered${d.hw.items.some(x => x.val === "No") ? ` · <span class="bad">${d.hw.items.filter(x => x.val === "No").length} No</span>` : ""}</span></span></div>`] : []);
+    .concat(!hwEmpty(d.hw) ? [`<div class="li" style="cursor:default"><span class="mark">🔩</span><span class="t"><b>Hardware check list</b><span>${d.hw.items.filter(x => x.val).length} of ${d.hw.items.length} answered${d.hw.items.some(x => x.val === "No") ? ` · <span class="bad">${d.hw.items.filter(x => x.val === "No").length} No</span>` : ""}</span></span></div>`] : []);
   const r2 = rows.filter(Boolean); return r2.length ? `<div class="list">${r2.join("")}</div>` : `<div class="card mute">Nothing yet. Tap <b>+ Start new pallet</b>.</div>`;
 }
 
@@ -543,21 +640,24 @@ function scrPallet(app) {
       dIt.push({ kind: it.kind || s.kind || "cab", key: k, num: it.num || s.num || k, name: it.name || s.name || "", room: it.room || s.room || "", load: it.load || P.load || ST.load, manual: !!s.manual, recheck: true, photoOnly: true, pallet: name, photos: tmpPh[k], labelPhoto: [], comment: last.pass === false ? (last.comment || "") : "", pass: last.pass !== false }); }
     persist(); scrPallet(app); };
   const labelVal = dp && dp.label != null ? (dp.label ? "Yes" : "No") : P.label != null ? (P.label ? "Yes" : "No") : "";
+  const palNew = dp && !sentBefore(j).pallets[name];   /* started in this report, never sent */
   const sentPh = P.photos - (dp ? dp.photos.length : 0);
   app.innerHTML = `${outboxBanner()}<h1>Pallet <span class="tag" style="font-size:20px">${esc(name)}</span></h1><div class="sub">${esc(j.name)}${(j.loads || 1) > 1 ? " · Load " + P.load : ""}${P.loaded ? " · 🚚 loaded" : ""}</div>
     <div class="cols"><div><h2>On this pallet <span class="sub">${plural(rows.length, "item")}${bad ? ` · <span class="bad">${bad} failed</span>` : ""}</span></h2>
     <div class="sub" style="margin-bottom:6px">All count as passed. Tap one only if something is wrong. 📷 takes a picture of that item.</div>
-    <div class="list">${rows.map(r => `<div class="lirow"><button class="li" data-qc="${esc(r.k)}"><span class="mark ${r.st.cls}">${r.st.mark}</span><span class="tag" style="min-width:52px">${esc(r.it.num)}</span><span class="t"><b>${esc(r.it.name || "")}</b><span>${esc(r.it.room || "")}${r.st.failed ? ` · ${esc(r.st.s.last.comment || "")}` : ""}</span></span><span class="pill ${r.st.failed ? "bad" : r.st.loaded ? "info" : "ok"}">${r.st.failed ? "failed" : r.st.loaded ? "loaded" : "passed"}</span></button>${rowCam(rowPh(r), r.it.num + " " + (r.it.name || ""))}</div>`).join("") || `<div class="li mute" style="cursor:default">Nothing on this pallet yet.</div>`}</div>
+    <div class="list">${rows.map(r => `<div class="lirow"><button class="li" data-qc="${esc(r.k)}"><span class="mark ${r.st.cls}">${r.st.mark}</span><span class="tag" style="min-width:52px">${esc(r.it.num)}</span><span class="t"><b>${esc(r.it.name || "")}</b><span>${esc(r.it.room || "")}${(r.it.qty || 1) > 1 ? ` · Qty ${r.it.qty}` : ""}${r.st.failed ? ` · ${esc(r.st.s.last.comment || "")}` : ""}</span></span><span class="pill ${r.st.failed ? "bad" : r.st.loaded ? "info" : "ok"}">${r.st.failed ? "failed" : r.st.loaded ? "loaded" : "passed"}</span></button>${rowCam(rowPh(r), r.it.num + " " + (r.it.name || ""))}</div>`).join("") || `<div class="li mute" style="cursor:default">Nothing on this pallet yet.</div>`}</div>
     <button class="btn" style="margin-top:10px" id="addTo">+ Add items to this pallet</button>
     </div><div><h2>Pallet photos <span class="sub">(required)</span></h2>
     ${sentPh > 0 ? `<div class="sub">${plural(sentPh, "photo")} sent before.</div>` : ""}
     ${photoBlock(dp ? dp.photos : draftPallet(name, P.load).photos, "Pallet photo")}
     <h2>Need a pallet label?</h2>${seg("lbl", labelVal, ["No", "Yes"])}<div class="sub" style="margin-top:4px">Yes = the office gets "Print pallet label" for ${esc(name)} when this report is sent.</div>
-    ${P.loaded ? `<div class="banner info" style="margin-top:14px">🚚 This pallet is loaded.</div>` : dp && palUsed(dp) ? `<div class="sub" style="margin-top:14px">🚚 Truck photo is asked on the Sign off page (you can skip it).</div>` : `<button class="btn big" id="toLoad">🚚 Put this pallet on the truck now</button><div class="sub" style="margin-top:4px">Adds it to this report - the truck photo is asked at Sign off.</div>`}
+    ${P.loaded ? `<div class="banner info" style="margin-top:14px">🚚 This pallet is loaded.</div>` : dp && palUsed(dp) ? `<div class="sub" style="margin-top:14px">🚚 Truck photo is asked on the Sign off page (or say it has no photo).</div>` : `<button class="btn big" id="toLoad">🚚 Put this pallet on the truck now</button><div class="sub" style="margin-top:4px">Adds it to this report - the truck photo is asked at Sign off.</div>`}
     </div></div>
+    ${palNew ? `<button class="btn ghost danger" id="delPal" style="margin-top:14px">Delete pallet ${esc(name)}</button>` : ""}
     <button class="btn primary big" id="nextPal">+ Start next pallet (${esc(nextPalletName(j))})</button>
     ${bottomBack()}`;
   app.querySelectorAll("[data-qc]").forEach(b => b.onclick = () => { const it = itemById(j, b.dataset.qc); if (!it) return toast("This item isn't on the list any more."); ST.queue = null; startForm(it, name); });
+  if ($("delPal")) $("delPal").onclick = () => { const rm = () => { const d = draft(); d.pallets = d.pallets.filter(p => p !== dp); d.items = d.items.filter(x => x.pallet !== name); persist(); ST.pallet = null; toast(`${name} deleted.`); go("job", true); }; if (!palUsed(dp)) rm(); else ask(`Delete pallet ${name}?`, "Its items go back to \"not on a pallet yet\" and its photos in this report are removed.", "Delete pallet", rm); };
   $("addTo").onclick = () => { ST.sel = new Set(); go("palpick"); };
   $("nextPal").onclick = () => { const dp2 = draft().pallets.find(x => x.pallet === name); if (rows.length && !(P.photos || (dp2 && dp2.photos.length))) toast(`Remember: ${name} still needs a pallet photo before Send.`, 3500); const n = nextPalletName(j); draftPallet(n, P.load); persist(); ST.pallet = n; ST.sel = new Set(); go("palpick"); };
   wirePhotos(app, redraw);
@@ -571,7 +671,7 @@ function scrPalPick(app) {
   const free = itemsOf(j).filter(it => !palletOf(it.id, S) && (!multi || ST.allLoads || (it.load || 1) === ST.load) && !itemState(it, S).done);
   const q = norm(ST.search); const shown = free.filter(it => !q || norm(it.num + " " + it.room + " " + it.name).includes(q));
   const group = (title, arr) => { if (!arr.length) return ""; const rooms = []; for (const it of arr) { let r = rooms.find(x => x.room === it.room); if (!r) rooms.push(r = { room: it.room, items: [] }); r.items.push(it); }
-    return `<div class="room" style="background:var(--accent-soft);color:var(--accent)">${title}</div>` + rooms.map(r => `<div class="room"><span>Room ${esc(r.room || "-")}</span></div>` + r.items.map(it => `<label class="li"><input type="checkbox" data-sel="${esc(it.id)}" ${sel.has(it.id) ? "checked" : ""} style="width:24px;height:24px;flex:none"><span class="tag" style="min-width:52px">${esc(it.num)}</span><span class="t"><b>${esc(it.name)}</b><span>${(it.qty || 1) > 1 ? `Qty ${it.qty}` : ""}${it.manual ? " added by hand" : ""}</span></span></label>`).join("")).join(""); };
+    return `<div class="room" style="background:var(--accent-soft);color:var(--accent)">${title}</div>` + rooms.map(r => `<div class="room" style="align-items:center"><span>${esc(roomT(r.room))}</span><button type="button" class="btn small" data-all="${esc(r.items.map(i => i.id).join("\n"))}">${r.items.every(i => sel.has(i.id)) ? "Untick room" : "Tick whole room"}</button></div>` + r.items.map(it => `<label class="li"><input type="checkbox" data-sel="${esc(it.id)}" ${sel.has(it.id) ? "checked" : ""} style="width:24px;height:24px;flex:none"><span class="tag" style="min-width:52px">${esc(it.num)}</span><span class="t"><b>${esc(it.name)}</b><span>${(it.qty || 1) > 1 ? `Qty ${it.qty}` : ""}${it.manual ? " added by hand" : ""}</span></span></label>`).join("")).join(""); };
   app.innerHTML = `<h1>${esc(ST.pallet)} · what's on it?</h1><div class="sub">Tap everything on this pallet - they all count as passed. Shows only items not on a pallet yet${multi ? `, Load ${ST.load}` : ""}.</div>
     <label class="f" for="ppQ">Find</label><input type="search" id="ppQ" placeholder="Cabinet #, part # or room" value="${esc(ST.search)}">
     ${multi ? `<label class="sub" style="display:inline-flex;gap:6px;align-items:center;min-height:44px"><input type="checkbox" id="allL" ${ST.allLoads ? "checked" : ""}> Show all loads</label>` : ""}
@@ -581,6 +681,7 @@ function scrPalPick(app) {
   $("ppQ").oninput = e => { ST.search = e.target.value; const pos = e.target.selectionStart; scrPalPick(app); const x = $("ppQ"); x.focus(); x.setSelectionRange(pos, pos); };
   if ($("allL")) $("allL").onchange = e => { ST.allLoads = e.target.checked; render(); };
   app.querySelectorAll("[data-sel]").forEach(c => c.onchange = () => { c.checked ? sel.add(c.dataset.sel) : sel.delete(c.dataset.sel); $("ppGo").disabled = !sel.size; $("ppGo").textContent = `Put ${plural(sel.size, "item")} on ${ST.pallet} ›`; });
+  app.querySelectorAll("[data-all]").forEach(b => b.onclick = () => { const ids = b.dataset.all.split("\n"), off = ids.every(k => sel.has(k)), y = scrollY; ids.forEach(k => off ? sel.delete(k) : sel.add(k)); render(); scrollTo(0, y); });
   $("addHand").onclick = () => addByHand(it => { sel.add(it.id); render(); });
   $("ppGo").onclick = () => { const p = draftPallet(ST.pallet, ST.load), d = draft();
     for (const k of sel) { if (!p.keys.includes(k)) p.keys.push(k); const it = itemById(j, k); if (it && !d.items.some(x => x.key === k)) d.items.push({ kind: it.kind, key: k, num: it.num, name: it.name, room: it.room, load: it.load || ST.load, manual: !!it.manual, recheck: false, pallet: ST.pallet, photos: [], labelPhoto: [], comment: "", pass: true }); }
@@ -596,43 +697,52 @@ function addByHand(done) {
     <div class="row" style="margin-top:14px"><button class="btn primary" id="ahGo">Add</button><button class="btn" data-close>Cancel</button></div>`, sh => {
     let kind = "cab"; wireSeg(sh, "ahK", v => { kind = v === "Part" ? "part" : "cab"; sh.querySelectorAll('[data-seg="ahK"] button').forEach(b => b.classList.toggle("on", b.dataset.v === v)); });
     $("ahGo").onclick = () => { const num = $("ahN").value.trim(); if (!num) return toast("Type the number."); const it = { id: (kind === "cab" ? "c:" : "p:") + num + "@" + norm($("ahR").value), kind, num, name: $("ahD").value.trim(), room: $("ahR").value.trim(), load: ST.load, qty: 1, manual: true };
+      const same = itemsOf(job()).find(x => x.id.toLowerCase() === it.id.toLowerCase());
+      if (same) { const pl = palletOf(same.id, liveStatus(job())); if (pl) return toast(`${num} in that room is already on ${pl}.`, 4000); sh.remove(); toast(`${num} was already on the list, so it is ticked there.`, 3500); return done(same); }
       (ST.manual[ST.job] = ST.manual[ST.job] || []).push(it); persist(); sh.remove(); done(it); }; });
 }
 
 /* 4. QC one item (in a pallet run: "2 of 4") */
+function dropItem(key) { const d = draft(); d.items = d.items.filter(x => x.key !== key); for (const p of d.pallets) p.keys = p.keys.filter(k => k !== key); persist(); }
+const sentBefore = j => statusFrom((ST.reps[j.name] || []).concat(ST.outbox.filter(r => r.job === j.name)));
 function startForm(it, pallet) {
   const S = liveStatus(job()); const st = itemState(it, S);
   const prev = draft().items.findIndex(x => x.key === it.id);
   if (prev >= 0) { ST.form = JSON.parse(JSON.stringify(draft().items[prev])); ST.form._edit = prev; ST.form._inRun = true; }
   else ST.form = { kind: it.kind, key: it.id, num: it.num, name: it.name, room: it.room, load: it.load || ST.load, manual: !!it.manual, recheck: st.failed, pallet: pallet || (st.s && st.s.pallet) || "", photos: [], labelPhoto: [], comment: "", pass: null };
-  go("item");
+  ST.formWas = formStr(); go("item");
 }
+const WHY = ["Chip", "Scratch", "Dent", "Wrong size", "Wrong color", "Missing part", "Edge band loose", "Not square"];
 function scrItem(app) {
   const j = job(), F = ST.form, isCab = F.kind === "cab", S = liveStatus(j); const redraw = () => scrItem(app);
   const inRun = !!ST.queue; const pos = inRun ? `${ST.runTotal - ST.queue.length} of ${ST.runTotal}` : "";
   const pals = sortP(Object.keys(S.pallets));
   app.innerHTML = `<div class="row"><h1 class="grow">${isCab ? "Cabinet" : "Part"} <span class="tag" style="font-size:20px">${esc(F.num)}</span></h1>${pos ? `<span class="pill acc">${pos}</span>` : ""}</div>
-    <div class="sub">${esc(F.name || "")}${F.room ? " · Room " + esc(F.room) : ""}${(j.loads || 1) > 1 ? " · Load " + F.load : ""}${F.manual ? " · added by hand" : ""}</div>
+    <div class="sub">${esc(F.name || "")}${F.room ? " · " + esc(roomT(F.room)) : ""}${(j.loads || 1) > 1 ? " · Load " + F.load : ""}${F.manual ? " · added by hand" : ""}</div>
     ${F.recheck ? `<div class="banner bad">Re-check: this failed before. If it passes now, the report shows "Re-checked, passed".</div>` : ""}
     <label class="f">Pallet</label>${inRun ? `<div class="chips"><span class="chip on">${esc(F.pallet)}</span></div>` : `<div class="chips">${pals.map(p => `<button class="chip ${F.pallet === p ? "on" : ""}" data-pal="${esc(p)}">${esc(p)}</button>`).join("")}<button class="chip" id="newPalI">+ New pallet</button></div>`}
     <label class="f">Pass QC</label>${seg("pass", F.pass === true ? "Yes" : F.pass === false ? "No" : "", ["Yes", "No"], { Yes: "yes", No: "no" })}
     ${F.pass === false ? `<div class="banner bad">QC failed - Martin gets an email as soon as this report is sent. It stays off the truck.</div>` : ""}
-    <label class="f" for="cmt">Comment${F.pass === false ? " - what's wrong?" : ""}</label><textarea id="cmt" placeholder="${F.pass === false ? "Goes in the email to Martin" : "Optional"}">${esc(F.comment)}</textarea>
-    <label class="f">Photos <span class="sub">(optional - the pallet photo is what's required)</span></label>${photoBlock(F.photos, "Item photo")}
+    <label class="f" for="cmt">Comment${F.pass === false ? " - what's wrong? (required)" : ""}</label>${F.pass === false ? `<div class="chips" style="margin-bottom:8px">${WHY.map(w => `<button type="button" class="chip why ${F.comment.split(", ").includes(w) ? "on" : ""}" data-why="${w}">${w}</button>`).join("")}</div>` : ""}<textarea id="cmt" placeholder="${F.pass === false ? "Goes in the email to Martin" : "Optional"}">${esc(F.comment)}</textarea>
+    <label class="f">Photos <span class="sub">${F.pass === false ? "(take one, then circle the problem with your finger)" : "(optional - the pallet photo is what's required)"}</span></label>${photoBlock(F.photos, "Item photo")}
     ${!isCab ? `<label class="f">Part label photo <span class="sub">(optional)</span></label>${photoBlock(F.labelPhoto, "Label photo")}` : ""}
     <button class="btn primary big" id="save">Save</button>
+    ${F._edit != null ? `<button class="btn ghost danger" id="takeOff" style="margin-top:10px">Take ${esc(F.num)} out of this report</button>` : ""}
     <div class="row" style="margin-top:10px;justify-content:space-between"><button class="btn ghost" data-back>‹ Back</button>${inRun ? `<button class="btn ghost" id="skip">Skip ›</button>` : ""}</div>`;
   app.querySelectorAll("[data-pal]").forEach(b => b.onclick = () => { F.pallet = b.dataset.pal; redraw(); });
   if ($("newPalI")) $("newPalI").onclick = () => { F.pallet = nextPalletName(j); draftPallet(F.pallet, F.load); persist(); redraw(); toast(`New pallet ${F.pallet}`); };
-  wirePhotos(app, redraw);
+  wirePhotos(app, redraw, F.pass === false ? F.photos : null);
   $("cmt").oninput = e => F.comment = e.target.value;
   wireSeg(app, "pass", v => { F.pass = v === "Yes"; redraw(); });
   if ($("skip")) $("skip").onclick = () => { ST.form = null; nextInQueue(); };
+  if ($("takeOff")) $("takeOff").onclick = () => ask(`Take ${F.num} out of this report?`, "Use this when it was ticked by mistake. Its photos in this report are removed too.", "Take it out", () => { const pal = F.pallet; dropItem(F.key); ST.form = null; ST.queue = null; toast(`${F.num} taken out.`); if (ST.pallet && ST.pallet === pal) go("pallet", true); else go("job", true); });
+  app.querySelectorAll("[data-why]").forEach(b => b.onclick = () => { const w = b.dataset.why, has = F.comment.split(", ").includes(w); F.comment = has ? F.comment.split(", ").filter(x => x !== w).join(", ") : (F.comment.trim() ? F.comment.trim() + ", " : "") + w; redraw(); });
   $("save").onclick = () => {
     if (F.pass == null) return toast("Pick Pass QC: Yes or No.");
     if (F.pass === false && !F.comment.trim()) return toast("Say what's wrong in the comment.");
     const d = draft(); const it = Object.assign({}, F); const ed = it._edit; for (const k of ["_edit", "_inRun"]) delete it[k];
     if (ed != null) d.items[ed] = it; else d.items.push(it);
+    for (const p of d.pallets) if (p.pallet !== it.pallet) p.keys = p.keys.filter(k => k !== it.key);
     if (it.pallet) { const p = draftPallet(it.pallet, it.load); if (!p.keys.includes(it.key)) p.keys.push(it.key); }
     persist(); toast(`${it.num} saved${it.pass ? "" : " - failed"}.`);
     ST.form = null;
@@ -655,7 +765,7 @@ function scrPick(app) {
     <label class="f" for="pkQ">Find</label><input type="search" id="pkQ" placeholder="Cabinet #, part # or room" value="${esc(ST.search)}">
     <div class="row" style="margin-top:10px"><div class="seg" role="group"><button class="${ST.filter === "todo" ? "on" : ""}" data-f="todo">Not done (${n.todo})</button><button class="${ST.filter === "bad" ? "on" : ""}" data-f="bad">Failed (${n.bad})</button><button class="${ST.filter === "all" ? "on" : ""}" data-f="all">All (${n.all})</button></div>
       ${multi ? `<label class="sub" style="display:inline-flex;gap:6px;align-items:center;min-height:44px"><input type="checkbox" id="allL" ${ST.allLoads ? "checked" : ""}> Show all loads</label>` : ""}</div>
-    <div class="list" style="margin-top:10px">${rooms.map(r => `<div class="room"><span>Room ${esc(r.room || "-")}</span></div>` + r.items.map(it => { const s = st(it); const pl = palletOf(it.id, S);
+    <div class="list" style="margin-top:10px">${rooms.map(r => `<div class="room"><span>${esc(roomT(r.room))}</span></div>` + r.items.map(it => { const s = st(it); const pl = palletOf(it.id, S);
       return `<button class="li" data-it="${esc(it.id)}"><span class="mark ${s.cls}">${s.mark}</span><span class="tag" style="min-width:52px">${esc(it.num)}</span><span class="t"><b>${esc(it.name)}</b><span>${it.kind === "part" ? "Part · " : ""}${pl ? esc(pl) + " · " : ""}${s.failed ? `Failed ${fmtT(s.s.last.t)} ${esc(s.s.last.by)} - "${esc(s.s.last.comment || "")}"` : s.done ? `${s.rechecked ? "Re-checked, passed" : "Passed"} ${fmtT(s.s.last.t)} ${esc(s.s.last.by)}` : ""}</span></span><span class="pill ${s.cls === "bad" ? "bad" : s.cls === "ok" ? (s.loaded ? "info" : "ok") : s.cls === "warn" ? "warn" : ""}">${esc(s.label)}</span></button>`; }).join("")).join("")
       || `<div class="li mute" style="cursor:default">Nothing here.</div>`}</div>${bottomBack()}`;
   $("pkQ").oninput = e => { ST.search = e.target.value; const pos = e.target.selectionStart; scrPick(app); const x = $("pkQ"); x.focus(); x.setSelectionRange(pos, pos); };
@@ -668,10 +778,10 @@ function scrPick(app) {
 /* 5. Hardware */
 function scrHw(app) {
   const j = job(), d = draft();
-  if (!d.hw) d.hw = { load: ST.load, items: (j.hardware.length ? j.hardware : STD_HW).map(n => ({ name: n, val: "", photos: [], keyNo: "" })), special: { text: "", photos: [] }, loaded: null, loadedPhotos: [], extraPhotos: [], note: "" };
+  if (!d.hw || (d.hw.load !== ST.load && hwEmpty(d.hw))) d.hw = { load: ST.load, items: (j.hardware.length ? j.hardware : STD_HW).map(n => ({ name: n, val: "", photos: [], keyNo: "" })), special: { text: "", photos: [] }, loaded: null, loadedPhotos: [], extraPhotos: [], note: "" };
   const H = d.hw, redraw = () => scrHw(app);
-  app.innerHTML = `<h1>Hardware check</h1><div class="sub">${j.hardware.length ? "From this job's " + esc(j.hwFrom || "Hardware Picture List") : "No Hardware Picture List for this job - standard 12 items"}</div>
-    <div class="card"><div class="hwgrid">${H.items.map((x, i) => `<div class="hwrow"><div><b>${esc(x.name)}</b>${x.custom ? ` <span class="pill">added</span>` : ""}</div>${seg("hw" + i, x.val, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}
+  app.innerHTML = `<h1>Hardware check${(j.loads || 1) > 1 ? ` · Load ${H.load}` : ""}</h1>${H.load !== ST.load ? `<div class="banner warn">This report already has the hardware of Load ${H.load}. Send it first, then check Load ${ST.load}.</div>` : ""}<div class="sub">${j.hardware.length ? "From this job's " + esc(j.hwFrom || "Hardware Picture List") : "No Hardware Picture List for this job - standard 12 items"}</div>
+    ${H.items.some(x => !x.val) ? `<button class="btn" id="hwRest" style="margin-top:10px">Mark the ${H.items.filter(x => !x.val).length} not answered as N/A</button>` : ""}<div class="card"><div class="hwgrid">${H.items.map((x, i) => `<div class="hwrow ${ST.hwMiss && !x.val ? "miss" : ""}"><div><b>${esc(x.name)}</b>${x.custom ? ` <span class="pill">added</span>` : ""}</div>${seg("hw" + i, x.val, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}
       <div class="ex">${x.val === "Yes" ? `<label class="f" for="hq${i}" style="margin-top:0">Qty <span class="sub">(optional)</span></label><input type="text" inputmode="numeric" id="hq${i}" value="${esc(x.qty || "")}" placeholder="e.g. 48" style="max-width:120px;margin-bottom:6px">` : ""}${/key/i.test(x.name) ? `<label class="f" for="key${i}" style="margin-top:0">Extra key number</label><input type="text" id="key${i}" value="${esc(x.keyNo)}" placeholder="Key #" style="max-width:220px;margin-bottom:6px">` : ""}${photoBlock(x.photos, x.name + " photo")}</div></div>`).join("")}
       </div><button class="btn small" id="hwAdd" style="margin-top:10px">+ Add item</button></div>
     <label class="f" for="spT">Special order part</label><input type="text" id="spT" value="${esc(H.special.text)}" placeholder="e.g. Hafele lift - 2 pcs">
@@ -688,7 +798,8 @@ function scrHw(app) {
   $("hwN").oninput = e => { H.note = e.target.value; persist(); };
   $("hwAdd").onclick = () => sheet(`<h2 style="margin-top:0">Add a hardware item</h2><label class="f" for="haN">Item</label><input type="text" id="haN" placeholder="e.g. Keyboard tray"><div class="row" style="margin-top:14px"><button class="btn primary" id="haGo">Add</button><button class="btn" data-close>Cancel</button></div>`, sh => {
     $("haGo").onclick = () => { const n = $("haN").value.trim(); if (!n) return; H.items.push({ name: n, val: "", photos: [], keyNo: "", custom: true }); persist(); sh.remove(); redraw(); }; });
-  $("done").onclick = () => { const left = H.items.filter(x => !x.val).length; if (left) return toast(`${plural(left, "item")} not answered - pick N/A, Yes or No.`); persist(); toast("Hardware saved."); go("job", true); };
+  if ($("hwRest")) $("hwRest").onclick = () => { H.items.forEach(x => { if (!x.val) x.val = "N/A"; }); persist(); redraw(); };
+  $("done").onclick = () => { const left = H.items.filter(x => !x.val).length; if (left) { ST.hwMiss = true; redraw(); const m = app.querySelector(".hwrow.miss"); if (m) m.scrollIntoView({ block: "center" }); return toast(`${plural(left, "item")} not answered - pick N/A, Yes or No.`); } ST.hwMiss = false; persist(); toast("Hardware saved."); go("job", true); };
   wireCommon(app);
 }
 
@@ -711,12 +822,12 @@ function scrLoadPal(app) {
 /* 8. After Send: print the checked-off Shipping Check List / QC report (the tablet's print screen finds the WiFi printers), save or share the PDFs */
 function scrSent(app) {
   const D = ST.docs.find(x => x.id === ST.sent); if (!D) { ST.screen = "jobs"; return scrJobs(app); }
-  const waiting = ST.outbox.some(r => r.id === D.id), list = D.files.find(f => f.kind === "list"), qc = D.files.find(f => f.kind === "qc"), nat = !!nativeQC(), up = D.files.filter(f => f.file).length;
-  app.innerHTML = `${outboxBanner()}<h1>${waiting ? "Report saved - waiting to send" : "Report sent"}</h1>
+  const waiting = ST.outbox.some(r => r.id === D.id), busy = waiting && ST.tap, list = D.files.find(f => f.kind === "list"), qc = D.files.find(f => f.kind === "qc"), nat = !!nativeQC(), up = D.files.filter(f => f.file).length;
+  app.innerHTML = `${outboxBanner()}<h1>${busy ? "Sending the report…" : waiting ? "Report saved - waiting to send" : "Report sent"}</h1>
     <div class="card"><b>${esc(D.job)}</b><div class="sub" style="margin-top:4px">QC by ${esc(D.by)} · ${fmtT(D.t)}</div>
       <div class="sub" style="margin-top:6px">${D.files.length === 2 ? "Two PDFs were made: the QC report and the checked-off Shipping Check List." : "The QC report PDF was made. This job has no Shipping Check List from the office."}</div>
       ${D.saved ? `<div class="ok" style="margin-top:6px">✔ Saved on this tablet: ${esc(D.saved)}</div>` : ""}
-      <div class="${waiting ? "warn" : up ? "ok" : "sub"}" style="margin-top:6px">${waiting ? "They go to the office with the report when Wi-Fi is back." : up ? `✔ ${up === D.files.length ? (up === 2 ? "Both PDFs" : "The PDF") : up + " of " + D.files.length + " PDFs"} went to the office with the report.` : "The report went to the office. The office PC makes the QC PDF when it files the report."}</div></div>
+      <div class="${waiting ? "warn" : up ? "ok" : "sub"}" style="margin-top:6px">${busy ? "You can print now. The report keeps sending." : waiting ? "They go to the office with the report when Wi-Fi is back." : up ? `✔ ${up === D.files.length ? (up === 2 ? "Both PDFs" : "The PDF") : up + " of " + D.files.length + " PDFs"} went to the office with the report.` : "The report went to the office. The office PC makes the QC PDF when it files the report."}</div></div>
     ${list ? `<button class="btn primary big" id="prList">🖨 Print checked-off Shipping Check List</button>` : ""}
     <button class="btn ${list ? "" : "primary"} big" id="prQc" style="margin-top:10px">🖨 Print QC report</button>
     <div class="sub" style="margin-top:6px">${nat ? "Print opens the tablet's print screen. It looks for printers on the Wi-Fi by itself: tap the printer name at the top, then <b>All printers</b> to see every printer it found." : "Print opens the PDF so you can print it from this device."} <a href="#" id="prHelp">Printer not listed?</a></div>
@@ -731,8 +842,9 @@ function scrSent(app) {
 
 /* 7. Sign off & send */
 function scrSign(app) {
-  const j = job(), d = draft(), S0 = statusFrom(ST.reps[j.name] || []), S = liveStatus(j), multi = (j.loads || 1) > 1;
-  const loadsTouched = [...new Set(d.items.map(i => i.load || 1).concat(d.pallets.map(p => p.load || 1)).concat(d.hw ? [ST.load] : []))].sort();
+  const j = job(), d = draft(); if (hwEmpty(d.hw)) d.hw = null;
+  const  S0 = statusFrom(ST.reps[j.name] || []), S = liveStatus(j), multi = (j.loads || 1) > 1;
+  const loadsTouched = [...new Set(d.items.map(i => i.load || 1).concat(d.pallets.map(p => p.load || 1)).concat(d.hw ? [d.hw.load || ST.load] : []))].sort();
   const need = loadsTouched.filter(l => !S0.loadQ[l]);
   d.loadQ = d.loadQ.filter(q => need.includes(q.load));
   for (const l of need) if (!d.loadQ.find(q => q.load === l)) d.loadQ.push({ load: l, cleat: "", print: "", printPhoto: [] });
@@ -742,7 +854,6 @@ function scrSign(app) {
   const noLabel = usedP.filter(p => p.label == null && !(S0.pallets[p.pallet] && S0.pallets[p.pallet].label != null));
   const notQc = [];
   const truckP = usedP.filter(p => !(S0.pallets[p.pallet] && S0.pallets[p.pallet].loaded));
-  const noTruck = truckP.filter(p => !p.truck);
   const redraw = () => scrSign(app);
   const ph = d.items.reduce((a, i) => a + i.photos.length + (i.labelPhoto || []).length, 0) + d.pallets.reduce((a, p) => a + p.photos.length + (p.loadPhotos || []).length, 0) + (d.hw ? d.hw.items.reduce((a, x) => a + x.photos.length, 0) + d.hw.extraPhotos.length + d.hw.loadedPhotos.length + d.hw.special.photos.length : 0);
   app.innerHTML = `<h1>Sign off &amp; send</h1><div class="cols side">
@@ -754,51 +865,57 @@ function scrSign(app) {
     ${truckP.map((p, i) => { const pass = (S.pallets[p.pallet] || { keys: [] }).keys.filter(k => S.items[k] && S.items[k].last && S.items[k].last.pass).length;
       return `<div class="card"><b>🚚 ${esc(p.pallet)} on the truck</b> <span class="sub">${plural(pass, "passed item")}${pass < (S.pallets[p.pallet] || { keys: [] }).keys.length ? " · failed ones stay off" : ""}</span>
       <label class="f">Photo of the pallet on the truck</label>${photoBlock(p.loadPhotos, "Truck photo")}
-      <div class="row" style="margin-top:8px">${seg("tr" + i, p.truck === "photo" ? "" : p.truck === "skip" ? "Skip photo" : p.truck === "later" ? "Not on the truck yet" : "", ["Skip photo", "Not on the truck yet"])}${p.truck === "photo" ? `<span class="pill ok">✔ Loaded with photo</span>` : ""}</div></div>`; }).join("")}
-    ${d.loadQ.map((q, i) => `<div class="card"><b>${multi ? `Load ${q.load} - ` : ""}asked once per load</b>
+      <div class="row" style="margin-top:8px">${seg("tr" + i, p.truck === "photo" ? "" : p.truck === "skip" ? "On the truck, no photo" : p.truck === "later" ? "Not on the truck yet" : "", ["On the truck, no photo", "Not on the truck yet"])}${p.truck === "photo" ? `<span class="pill ok">✔ Loaded with photo</span>` : ""}</div></div>`; }).join("")}
+    ${d.loadQ.map((q, i) => `<div class="card"><b>${multi ? `Load ${q.load} - ` : ""}${multi ? "asked" : "Asked"} once per load</b>
       <label class="f">Hanging cleat / toe kick</label>${seg("cl" + i, q.cleat, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}
       <label class="f">Installation print</label>${seg("pr" + i, q.print, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}
       <label class="f">Photo of the install print in the box (optional)</label>${photoBlock(q.printPhoto, "Install print photo")}</div>`).join("")}
     ${loadsTouched.filter(l => S0.loadQ[l]).map(l => `<div class="sub">${multi ? `Load ${l}: ` : ""}cleat / toe kick and install print already done by ${esc(S0.loadQ[l].by)} ${fmtT(S0.loadQ[l].t)}.</div>`).join("")}
     <label class="f" style="display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-weight:400;font-size:14px;margin-top:16px"><input type="checkbox" id="ack" ${d.ack ? "checked" : ""} style="width:24px;height:24px;flex:none"> I acknowledge that I have reviewed and inspected the product/work for quality assurance. All necessary checks have been completed, and any discrepancies have been addressed accordingly.</label>
     <label class="f" for="by">Quality control done by - initials</label>
-    ${ST.recent.length ? `<div class="chips" style="margin-bottom:6px">${ST.recent.map(r => `<button class="chip" data-ini="${esc(r)}">${esc(r)}</button>`).join("")}</div>` : ""}
-    <input type="text" id="by" value="" maxlength="4" placeholder="e.g. TN" style="max-width:140px;text-transform:uppercase;font-family:var(--mono);font-size:18px">
+    ${ST.recent.length ? `<div class="chips" style="margin-bottom:6px">${ST.recent.map(r => `<button class="chip ${r === (d.by || "").toUpperCase() ? "on" : ""}" data-ini="${esc(r)}">${esc(r)}</button>`).join("")}</div>` : ""}
+    <input type="text" id="by" value="${esc(d.by || "")}" maxlength="4" autocomplete="off" placeholder="e.g. TN" style="max-width:140px;text-transform:uppercase;font-family:var(--mono);font-size:18px">
     <label class="f" for="sig">Sign here with your finger</label><canvas id="sig" width="660" height="198" aria-label="Signature"></canvas>
     <div class="row" style="margin-top:6px"><button type="button" class="btn small" id="sigClr">Clear signature</button>${d.sig ? `<span class="pill ok">✔ signed</span>` : ""}</div>
-    <button class="btn primary big" id="send">Send</button>
+    <div id="need" role="alert"></div><button class="btn primary big" id="send">Send</button>
     <div class="sub" style="margin-top:6px">No Wi-Fi? It says "waiting to send" and sends by itself when Wi-Fi is back.</div></div></div>${bottomBack()}`;
   app.querySelectorAll("[data-gp]").forEach(b => b.onclick = () => { ST.pallet = b.dataset.gp; go("pallet"); });
-  truckP.forEach((p, i) => wireSeg(app, "tr" + i, v => { p.truck = v === "Skip photo" ? "skip" : "later"; if (p.truck !== "photo") p.loadPhotos.length = 0; persist(); redraw(); }));
+  truckP.forEach((p, i) => wireSeg(app, "tr" + i, v => { const set = () => { p.truck = v === "Not on the truck yet" ? "later" : "skip"; p.loadPhotos.length = 0; persist(); redraw(); }; if (p.loadPhotos.length) ask(`Remove the truck photo of ${p.pallet}?`, `You picked "${v}", so the truck photo is removed.`, "Remove photo", set); else set(); }));
   d.loadQ.forEach((q, i) => { wireSeg(app, "cl" + i, v => { q.cleat = v; persist(); redraw(); }); wireSeg(app, "pr" + i, v => { q.print = v; persist(); redraw(); }); });
   wirePhotos(app, () => { for (const p of truckP) if (p.loadPhotos.length) p.truck = "photo"; else if (p.truck === "photo") p.truck = ""; persist(); redraw(); });
-  $("ack").onchange = e => { d.ack = e.target.checked; persist(); };
+  /* everything still missing, in one list under the form. Tap a line to go there. */
+  const gaps = () => [].concat(
+    noPhoto.map(p => ({ m: `${p.pallet}: take a pallet photo`, pal: p.pallet })), noLabel.map(p => ({ m: `${p.pallet}: answer "Need a pallet label?"`, pal: p.pallet })),
+    d.hw && d.hw.items.some(x => !x.val) ? [{ m: `Hardware check: ${plural(d.hw.items.filter(x => !x.val).length, "item")} not answered`, hw: 1 }] : [],
+    truckP.map((p, i) => p.truck ? null : { m: `${p.pallet}: take the truck photo or pick an answer`, at: `[data-seg="tr${i}"]` }),
+    ...d.loadQ.map((q, i) => [q.cleat ? null : { m: `Answer hanging cleat / toe kick${multi ? " for Load " + q.load : ""}`, at: `[data-seg="cl${i}"]` }, q.print ? null : { m: `Answer installation print${multi ? " for Load " + q.load : ""}`, at: `[data-seg="pr${i}"]` }]),
+    d.ack ? [] : [{ m: "Tick the acknowledgement", at: "#ack" }], $("by").value.trim() ? [] : [{ m: "Type your initials", at: "#by" }], d.sig ? [] : [{ m: "Sign in the box with your finger", at: "#sig" }]).filter(Boolean);
+  const paintNeed = () => { const g = ST.showNeed ? gaps() : []; $("need").innerHTML = g.length ? `<div class="banner bad need" style="display:block;margin-top:16px"><b>Still needed before Send</b>${g.map((x, i) => `<button type="button" data-need="${i}">${esc(x.m)} ›</button>`).join("")}</div>` : "";
+    $("need").querySelectorAll("[data-need]").forEach(b => b.onclick = () => { const x = g[+b.dataset.need]; if (x.pal) { ST.pallet = x.pal; return go("pallet"); } if (x.hw) { ST.load = d.hw.load || ST.load; ST.hwMiss = true; return go("hw"); } const el = app.querySelector(x.at); el.scrollIntoView({ block: "center" }); if (el.focus) el.focus({ preventScroll: true }); }); };
+  paintNeed();
+  $("ack").onchange = e => { d.ack = e.target.checked; persist(); paintNeed(); };
+  $("by").oninput = e => { d.by = e.target.value.trim(); persist(); paintNeed(); };
   { const cv = $("sig"), cx = cv.getContext("2d"); let down = false, moved = false; cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.strokeStyle = "#111"; cx.lineWidth = 4; cx.lineCap = "round"; cx.lineJoin = "round";
     if (d.sig) { const im = new Image(); im.onload = () => cx.drawImage(im, 0, 0, cv.width, cv.height); im.src = d.sig; }
     const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
     cv.onpointerdown = e => { e.preventDefault(); down = true; moved = false; try { cv.setPointerCapture(e.pointerId); } catch (x) {} const [x, y] = pt(e); cx.beginPath(); cx.moveTo(x, y); };
     cv.onpointermove = e => { if (!down) return; const [x, y] = pt(e); cx.lineTo(x, y); cx.stroke(); moved = true; };
-    cv.onpointerup = cv.onpointercancel = () => { if (!down) return; down = false; if (moved) { d.sig = cv.toDataURL("image/png"); persist(); } };
+    cv.onpointerup = cv.onpointercancel = () => { if (!down) return; down = false; if (moved) { d.sig = cv.toDataURL("image/png"); persist(); paintNeed(); } };
     $("sigClr").onclick = () => { delete d.sig; persist(); redraw(); }; }
-  app.querySelectorAll("[data-ini]").forEach(b => b.onclick = () => { $("by").value = b.dataset.ini; app.querySelectorAll("[data-ini]").forEach(x => x.classList.toggle("on", x === b)); });
+  app.querySelectorAll("[data-ini]").forEach(b => b.onclick = () => { $("by").value = d.by = b.dataset.ini; persist(); paintNeed(); app.querySelectorAll("[data-ini]").forEach(x => x.classList.toggle("on", x === b)); });
   $("send").onclick = async () => {
     const by = $("by").value.trim().toUpperCase();
-    if (noPhoto.length) return toast(`Take a pallet photo for ${noPhoto.map(p => p.pallet).join(", ")}.`);
-    if (noLabel.length) return toast(`Answer "Need a pallet label?" for ${noLabel.map(p => p.pallet).join(", ")}.`);
-    if (noTruck.length) return toast(`${noTruck.map(p => p.pallet).join(", ")}: take the truck photo, or tap Skip photo / Not on the truck yet.`, 4000);
-    for (const q of d.loadQ) if (!q.cleat || !q.print) return toast(`Answer hanging cleat / toe kick and installation print${multi ? " for Load " + q.load : ""}.`);
-    if (!d.ack) return toast("Tick the acknowledgement.");
-    if (!by) return toast("Type your initials.");
-    if (!d.sig) return toast("Sign in the box with your finger.");
+    const g = gaps(); if (g.length) { ST.showNeed = true; paintNeed(); $("need").scrollIntoView({ block: "center" }); return toast(g[0].m, 4000); }
+    ST.showNeed = false;
     ST.recent = [by].concat(ST.recent.filter(x => x !== by)).slice(0, 6);
     for (const p of truckP) if (p.truck === "photo" || p.truck === "skip") { p.loaded = true; p.loadKeys = (S.pallets[p.pallet] || { keys: [] }).keys.filter(k => S.items[k] && S.items[k].last && S.items[k].last.pass); }
     const rep = Object.assign({}, d, { by, t: Date.now(), app: "PWC QC 0.5", pallets: d.pallets.filter(palUsed) });
     $("send").disabled = true; $("send").textContent = "Making the PDFs…";
     let D = null; try { D = await makeDocs(j, rep); } catch (e) { D = null; }
     ST.outbox.push(rep); delete ST.drafts[j.name]; persist();
-    ST.job = null; ST.sent = D ? D.id : null; ST.screen = D ? "sent" : "jobs"; render();
+    ST.job = null; ST.sent = D ? D.id : null; ST.screen = D ? "sent" : "jobs"; const going = flushOutbox("send"); render(); if (!D) toast("The report is saved, but the PDFs could not be made on this tablet.", 5000);
     if (D) saveDocsToTablet(D).then(ok => { if (ok && ST.screen === "sent") render(); });
-    await flushOutbox(true);
+    await going;
   };
   wireCommon(app);
 }
@@ -818,17 +935,40 @@ async function checkAppUpdate() {
 }
 /* ---------- sending ---------- */
 let flushing = false;
-async function flushOutbox(fromSend) {
-  if (flushing || !ST.outbox.length) return; flushing = true; let sent = 0, err = "";
-  while (ST.outbox.length) { const r = ST.outbox[0]; try { await API.send(r); ST.outbox.shift(); r.sentOk = true; ST.sentLog.push({ id: r.id, job: r.job, by: r.by, t: r.t, sentT: Date.now() }); sent++; persist(); } catch (e) { err = e.message; break; } }
-  flushing = false;
-  if (sent) { await loadReportsAll(); toast(`✔ Sent ${plural(sent, "report")}.`); }
-  else if (fromSend && err) toast("No Wi-Fi - the report is waiting to send.", 3500);
-  render();
+/* how: "send" / "tap" = a person is waiting for the answer, nothing = the timer. One refused report never holds back the next one. */
+async function flushOutbox(how) {
+  if (flushing || !ST.outbox.length || (MODE === "app" && !ST.key)) return;
+  flushing = true; ST.tap = !!how; let sent = 0, err = null; const before = JSON.stringify(ST.outbox.map(r => [r.id, r.err]));
+  const run = async () => {
+    for (const r of ST.outbox.slice()) {
+      if (!how && r.nextT > Date.now()) continue;
+      try {
+        await API.send(r); ST.outbox = ST.outbox.filter(x => x !== r); sent++;
+        ST.sentLog.push({ id: r.id, job: r.job, by: r.by, t: r.t, sentT: Date.now() });
+        if (r.slim) { const L = ST.reps[r.job] = ST.reps[r.job] || []; if (!L.some(x => x.id === r.id)) L.push(r.slim); saveReps(); }
+      } catch (e) {
+        err = e; if (e.pin) { ST.key = ""; await Store.set("key", ""); break; } if (!e.server) break;
+        r.err = e.message; r.tries = (r.tries || 0) + 1; r.nextT = Date.now() + Math.min(30, 2 ** (r.tries - 1)) * 60000;
+      }
+      await saveNow();
+    }
+  };
+  try { if (navigator.locks) await navigator.locks.request("pwc-qc-send", { ifAvailable: true }, l => l ? run() : null); else await run(); }
+  finally { flushing = ST.tap = false; ST.prog = ""; await saveNow(); }
+  if (sent) { if (MODE === "demo") await loadReportsAll(); toast(`✔ Sent ${plural(sent, "report")}.`); }
+  else if (how && err) toast(err.pin ? "This tablet needs the PIN again. The report is saved." : err.server ? `The office refused the report: ${err.message}. It is saved here.` : `${err.message}. The report is saved and waiting to send.`, 5000);
+  /* the timer must not redraw a screen somebody is typing or signing on */
+  const changed = before !== JSON.stringify(ST.outbox.map(r => [r.id, r.err])) || (err && err.pin);
+  if ((how && ["jobs", "key", "job", "pallet", "sent"].includes(ST.screen)) || (changed && (ST.screen === "jobs" || ST.screen === "sent"))) { const y = scrollY; render(); scrollTo(0, y); } else drawTag();
 }
-setInterval(() => { if (ST.outbox.length) flushOutbox(); }, 15000);
-window.addEventListener("online", () => flushOutbox());
-async function loadLists() { try { ST.jobs = (await API.jobs()).concat(ST.jobs.filter(j => j.other)); await loadReportsAll(); persist(); } catch (e) { if (e.server && /key/i.test(e.message)) { ST.key = ""; await Store.set("key", ""); ST.screen = "key"; } else toast("Couldn't get the job lists (no Wi-Fi?). Using the last lists on this tablet.", 4000); } }
+if (!SEND) { setInterval(() => { if (ST.outbox.length) flushOutbox(); }, 15000); window.addEventListener("online", () => flushOutbox()); }
+/* redraw Jobs without losing what is being typed in the search box */
+function softJobs() { if (SEND || !["jobs", "key"].includes(ST.screen)) return; const a = document.activeElement, q = a && a.id === "jobQ" ? a.selectionStart : null, y = scrollY; render(); scrollTo(0, y); const n = $("jobQ"); if (q != null && n) { n.focus(); n.setSelectionRange(q, q); } }
+async function loadLists() { ST.busy = true; if (ST.screen === "jobs") softJobs(); try { return await loadLists2(); } finally { ST.busy = false; if (ST.screen === "jobs" || (ST.screen === "key" && !ST.key)) softJobs(); } }
+async function loadLists2() {
+  try { const js = await API.jobs(); ST.jobs = js.concat(ST.jobs.filter(j => !js.some(x => x.name === j.name) && (j.other || hasDraft(j.name)))); if (MODE !== "app") await loadReportsAll(); persist(); return true; }
+  catch (e) { if (e.pin) { ST.key = ""; await Store.set("key", ""); if (ST.screen === "jobs") ST.screen = "key"; } else toast(e.server ? e.message : "Couldn't get the job lists (no Wi-Fi?). Using the last lists on this tablet.", 4000); return false; }
+}
 async function loadReportsAll() { for (const j of ST.jobs) { if (MODE !== "demo" && !j.hasList && !ST.drafts[j.name] && !(ST.reps[j.name] || []).length && j !== job()) continue; try { ST.reps[j.name] = await API.reports(j.name); } catch (e) {} } }
 
 /* ================= OFFICE (test) - what the PWC app on the office PC will do ================= */
@@ -892,15 +1032,22 @@ function summaryHtml(name, s) {
 $("tabTablet").onclick = () => { ST.view = "tablet"; render(); };
 $("tabOffice").onclick = () => { ST.view = "office"; render(); };
 $("hdrBack").onclick = back;
+$("toShop").onclick = e => { e.preventDefault(); leaveForm(async () => { await saveNow(); location.href = "index.html#pwc"; }); };
 (async () => {
   await Store.open();
-  try { const t = await Store.get("tablet"); if (t) Object.assign(ST, { drafts: t.drafts || {}, outbox: t.outbox || [], sentLog: t.sentLog || [], jobs: t.jobs || [], manual: t.manual || {}, recent: t.recent || [], listsT: t.listsT || 0 }); } catch (e) {}
+  try { const t = await Store.get("tablet"); if (t) Object.assign(ST, { drafts: t.drafts || {}, outbox: t.outbox || [], sentLog: t.sentLog || [], jobs: t.jobs || [], manual: t.manual || {}, recent: t.recent || [], listsT: t.listsT || 0, hidden: t.hidden || 0 }); } catch (e) {}
   try { ST.docs = (await Store.get("docs")) || []; } catch (e) {}
-  $("modeTag").textContent = MODE === "demo" ? "test mode" : "";
-  if (MODE !== "demo") { $("viewTabs").hidden = true; ST.key = (await Store.get("key")) || ""; ST.url = (await Store.get("url")) || ""; if (!ST.key || (MODE === "app" && !ST.url)) { ST.screen = "key"; render(); return; } }
+  $("modeTag").textContent = PRACTICE ? "practice" : MODE === "demo" ? "test mode" : "";
+  if (MODE !== "demo") {
+    $("viewTabs").hidden = true; ST.key = (await Store.get("key")) || "";
+    if (MODE === "app") { ST.reps = (await Store.get("reps")) || {}; if (!/^[a-z0-9]{8,40}\.[\w-]{40,}$/i.test(ST.key)) ST.key = ""; }   /* an old key word is not a sign in */
+    if (SEND) { await flushOutbox(); parent.postMessage({ pwcqc: ST.outbox.length }, location.origin); return; }
+    if (!ST.key || (MODE === "app" && !apiLink())) { ST.screen = "key"; render(); return; }
+  }
   if (MODE === "app") setTimeout(checkAppUpdate, 4000);
   try { history.replaceState({ qc: 0 }, ""); } catch (e) {}
-  await loadLists(); render(); if (ST.outbox.length) flushOutbox();
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  render(); await loadLists(); if (ST.outbox.length) flushOutbox();
 })();
 
 </script>
