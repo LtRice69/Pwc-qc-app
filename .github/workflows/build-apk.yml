@@ -1,4 +1,6 @@
-# Builds the PWC Shop + QC APK on GitHub and publishes it as a Release (the app's update check reads the latest Release).
+# Builds the PWC Shop + QC APK on GitHub and publishes it as a Release, but only when the app itself changed
+# (native/, package.json, capacitor.config.json). New screens (www/) reach the tablets through pages.yml with no install.
+# Actions > Run workflow always builds.
 name: Build PWC QC APK
 on:
   push:
@@ -11,21 +13,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Does this need a new install?
+        id: need
+        run: node scripts/needs-apk.js "${{ github.event_name }}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
+        if: steps.need.outputs.apk == 'yes'
         with: { node-version: 20 }
       - uses: actions/setup-java@v4
+        if: steps.need.outputs.apk == 'yes'
         with: { distribution: temurin, java-version: 17 }
       - name: Version
+        if: steps.need.outputs.apk == 'yes'
         run: |
-          echo "VER=1.0.${{ github.run_number }}" >> $GITHUB_ENV
-          echo "window.PWC_QC_BUILD = { version: \"1.0.${{ github.run_number }}\", repo: \"${{ github.repository }}\" };" > www/build.js
-          echo "{ \"version\": \"1.0.${{ github.run_number }}\" }" > www/version.json
+          node scripts/version.js apk
+          echo "VER=$(node -p "require('./www/version.json').version")" >> $GITHUB_ENV
       - name: Lock the links with the setup code
+        if: steps.need.outputs.apk == 'yes'
         env:
           PWC_SETUP_CODE: ${{ secrets.PWC_SETUP_CODE }}
           PWC_SCHED_URL: ${{ secrets.PWC_SCHED_URL }}
         run: node scripts/make-setup.js
       - name: Make the Android project
+        if: steps.need.outputs.apk == 'yes'
         run: |
           npm install
           npx cap add android
@@ -40,10 +50,12 @@ jobs:
           sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' $M
           grep -q 'allowBackup="false"' $M
           G=android/app/build.gradle
-          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"$VER\"/" $G
+          sed -i "s/versionCode 1/versionCode ${VER##*.}/; s/versionName \"1.0\"/versionName \"$VER\"/" $G
       - name: Build
+        if: steps.need.outputs.apk == 'yes'
         run: cd android && ./gradlew assembleRelease --no-daemon
       - name: Sign
+        if: steps.need.outputs.apk == 'yes'
         # New key: lives only in the repo's Actions secrets PWC_KEYSTORE_B64 (the key file as base64), PWC_KS_PASS, PWC_KEY_PASS (alias pwcqc).
         # Until those three exist the build still signs with the OLD key in keystore/ (that key is public - retire it by adding the secrets).
         # The first build with the new key will not install over the old app: tablets uninstall and reinstall once.
@@ -64,7 +76,9 @@ jobs:
           fi
           $BT/apksigner verify PWC_QC.apk
       - name: Publish the release
+        if: steps.need.outputs.apk == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view "v$VER" >/dev/null 2>&1; then gh release upload "v$VER" PWC_QC.apk --clobber; exit 0; fi
           gh release create "v$VER" PWC_QC.apk --title "PWC QC $VER" --notes "Install on the tablets: open this page on the tablet, tap PWC_QC.apk, then Install. Tablets that already have the app get an Update prompt."

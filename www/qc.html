@@ -573,7 +573,7 @@ function scrJobs(app) {
   app.querySelectorAll("[data-job]").forEach(b => b.onclick = () => openJob(b.dataset.job));
   app.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => { ST.sent = b.dataset.doc; go("sent"); });
   if ($("chgLink")) $("chgLink").onclick = e => { e.preventDefault(); go("key"); };
-  if ($("chkUp")) $("chkUp").onclick = e => { e.preventDefault(); toast("Checking…"); checkAppUpdate(); };
+  if ($("chkUp")) $("chkUp").onclick = e => { e.preventDefault(); toast("Checking…"); checkAppUpdate(true); };
   $("jobQ").oninput = e => { ST.search = e.target.value; const pos = e.target.selectionStart; scrJobs(app); const n = $("jobQ"); n.focus(); n.setSelectionRange(pos, pos); };
   $("refresh").onclick = async () => { if (await loadLists()) toast("Lists updated."); };
   if ($("allJobs")) $("allJobs").onclick = () => { ST.allJobs = true; loadLists(); };
@@ -931,8 +931,15 @@ function scrSign(app) {
 }
 
 /* ---------- APK: in-app update check (GitHub Releases of the app's repo) ---------- */
-async function checkAppUpdate() {
-  const B = window.PWC_QC_BUILD || {}; if (!B.repo || !navigator.onLine) return;
+async function checkAppUpdate(tapped) {
+  const B = window.PWC_QC_BUILD || {}; if (!B.repo || !navigator.onLine) { if (tapped) toast("No Wi-Fi. Try again later."); return; }
+  const U = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PwcUpdate;
+  if (U) { let r = {}; try { r = await U.check() || {}; } catch (e) {}
+    if (!r.install) { if (!tapped) return;   /* new screens open by themselves the next time the app starts */
+      if (!r.ready) { toast(r.error ? "Could not check. Try again later." : "You have the newest version."); return; }
+      sheet(`<h2 style="margin-top:0">New version ready</h2><p class="sub">Version ${esc(r.ready)} is on this tablet. Nothing to install. Reports waiting to send are kept.</p>
+        <div class="row"><button class="btn primary" id="upNow">Open it now</button><button class="btn" data-close>Later</button></div>`, sh => { $("upNow").onclick = () => { U.apply().catch(() => {}); sh.remove(); }; });
+      return; } }
   try { const r = await fetch(`https://api.github.com/repos/${B.repo}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } }); if (!r.ok) return; const rel = await r.json();
     const v = String(rel.tag_name || "").replace(/^v/, ""), num = x => String(x).split(".").map(n => +n || 0), a = num(v), b = num(B.version || "0");
     let newer = false; for (let i = 0; i < Math.max(a.length, b.length); i++) { if ((a[i] || 0) !== (b[i] || 0)) { newer = (a[i] || 0) > (b[i] || 0); break; } }

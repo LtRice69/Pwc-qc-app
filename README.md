@@ -29,8 +29,11 @@ Works on Samsung Galaxy and Amazon Fire tablets (no Google Play needed - you ins
 3. Open **PWC QC** > paste the QC link + key word once > **Start**. Allow the camera.
 
 ## Updates
-I send new files > upload them to the repo (replace) > GitHub builds a new Release.
-Tablets show **Update available** next time the app opens > Download update > Install. Reports waiting to send are kept.
+The app updates its own screens. A merge to main publishes `www/` to the web page, and the app fetches the new screens from there (`native/PwcUpdatePlugin.java`, list in `update.json`). They open at the next start, or when nobody has touched the app for 5 minutes. Nothing to install, and the setup, sign-in and reports waiting to send stay. No Wi-Fi = the last screens. New screens that do not start are thrown away and the last good ones come back.
+
+An install is only needed when the app itself changes (`native/`, `package.json`, `capacitor.config.json`). Then raise `NATIVE_LEVEL` in `native/PwcUpdatePlugin.java`; the build makes a new Release and the tablets show the Update line with the download. Changes to the Android steps inside the workflow also need a new install: raise `NATIVE_LEVEL` for those too.
+
+Tests: `node tests/update.test.js`, and `tests/android-update.js` on the emulator.
 
 Signing key: the build signs with the key in the Actions secrets `PWC_KEYSTORE_B64`, `PWC_KS_PASS` and `PWC_KEY_PASS` (alias `pwcqc`) when all three exist. Until then it falls back to the old key in `keystore/`, which is public and should be retired. The first build with the new key does not install over the old app: each tablet uninstalls and reinstalls once. Keep a private copy of the new key file and passwords.
 

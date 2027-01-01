@@ -8,6 +8,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(PwcPrintPlugin.class);
         registerPlugin(PwcSpeechPlugin.class);
+        registerPlugin(PwcUpdatePlugin.class);
+        PwcUpdatePlugin.prepare(this);
         super.onCreate(savedInstanceState);
     }
 }
