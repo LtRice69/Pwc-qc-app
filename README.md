@@ -7,7 +7,8 @@ It talks to the Shop Schedule Google Script. Nothing private is in this repo: th
 - `www/index.html`, `app.js`, `app.css` = the shop app. `www/qc.html` = the QC form (was the whole tablet app).
 - Tablets that have PWC QC update into this app and keep their QC link, key word and waiting reports.
 - iPhone: open the Pages link in Safari > Share > Add to Home Screen. One-time setup: Settings > Pages > Source: GitHub Actions.
-- Tests: `node tests/phone.test.js` (phone-size browser test with a fake schedule). The "Android emulator test" Action runs the APK on an emulator and saves screenshots.
+- QC form, after Send: `www/qcdocs.js` makes the QC report PDF and the checked-off Shipping Check List PDF on the device. The APK prints them through the Android print screen (finds Wi-Fi printers) and saves them to Download/PWC QC with the small native plugin in `native/` (copied into the Android project by the build).
+- Tests: `node tests/qcdocs.test.js` (QC PDFs, print and save, tablet sizes) and `node tests/phone.test.js` (phone-size browser test with a fake schedule). The "Android emulator test" Action runs the APK on an emulator and saves screenshots.
 
 # PWC QC - Android app (APK)
 

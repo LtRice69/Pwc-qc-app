@@ -27,6 +27,10 @@ jobs:
           npm install
           npx cap add android
           npx cap sync android
+          # PWC print + save plugin (native/): Android print screen finds the Wi-Fi printers
+          J=android/app/src/main/java/com/premierwoodworking/qc
+          test -f $J/MainActivity.java
+          cp native/MainActivity.java native/PwcPrintPlugin.java $J/
           cd android && ./gradlew assembleDebug --no-daemon
       - name: Run on emulator
         uses: reactivecircus/android-emulator-runner@v2
