@@ -35,7 +35,8 @@ const stop = async () => { adb('shell', 'input', 'keyevent', 'HOME'); await slee
   // a start right after a close can get lost on a busy emulator: start once more. A crash is caught by crashes().
   start = async () => { await sleep(2000); for (let i = 0; i < 2; i++) { console.log(adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity').trim()); await sleep(6000); if (pid()) return; console.log('not running yet, starting again'); } };
 const crashes = () => adb('logcat', '-b', 'crash', '-d').split('\n').filter(l => l.includes(PKG));
-const ver = () => js('(window.PWC_QC_BUILD||{}).version'), look = () => js('Capacitor.Plugins.PwcUpdate.check()');
+const ver = async () => { let v; for (let i = 0; i < 15 && !v; i++) { if (i) await sleep(2000); v = await js('(window.PWC_QC_BUILD||{}).version'); } return v; },   // a slow start: wait until the page is there
+  look = () => js('Capacitor.Plugins.PwcUpdate.check()');
 const state = () => adb('shell', 'run-as', PKG, 'cat', 'shared_prefs/PwcUpdate.xml');
 const DB = 'new Promise(function(ok,no){var r=indexedDB.open("upd_test",1);r.onupgradeneeded=function(){r.result.createObjectStore("s")};r.onerror=no;r.onsuccess=function(){';
 
@@ -44,11 +45,11 @@ const DB = 'new Promise(function(ok,no){var r=indexedDB.open("upd_test",1);r.onu
   // Off for this test, which is also how a Fire tablet is: it has no Google Play services.
   console.log(adb('shell', 'pm', 'disable-user', '--user', '0', 'com.google.android.gms').trim());
   await stop(); site('9.9.1'); await start();
-  const first = await ver(); check('starts with the screens that are built in', first !== '9.9.1', first);
+  const first = await ver(); check('starts with the screens that are built in', !!first && first !== '9.9.1', first);
   await js('localStorage.setItem("upd_test","kept")'); await js(DB + 'var t=r.result.transaction("s","readwrite");t.objectStore("s").put("report","k");t.oncomplete=function(){ok(1)}}})');
   let r = await look(); for (let i = 0; i < 10 && !r.ready; i++) { await sleep(2000); r = await look(); }
   check('new screens come down by themselves', r.ready === '9.9.1', r);
-  check('nothing changes on the screen until they are opened', await ver() === first);
+  const now = await ver(); check('nothing changes on the screen until they are opened', now === first, [first, now]);
   await stop(); await start();
   check('the next start opens the new screens', await ver() === '9.9.1', await ver());
   const kept = await js('location.origin+" "+localStorage.getItem("upd_test")'); check('same address, stored setup kept', kept === 'https://localhost kept', kept);
