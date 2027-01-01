@@ -48,7 +48,7 @@ function fake() {
       await p.click('[data-seg="tr0"] button:nth-child(1)'); if (await p.$('[data-seg="cl0"]')) { await p.click('[data-seg="cl0"] button:nth-child(2)'); await p.click('[data-seg="pr0"] button:nth-child(2)'); } await p.check('#ack');
       const s = await p.locator('#sig').boundingBox(); await p.locator('#sig').scrollIntoViewIfNeeded(); const s2 = await p.locator('#sig').boundingBox() || s; await p.mouse.move(s2.x + 30, s2.y + 40); await p.mouse.down(); await p.mouse.move(s2.x + 150, s2.y + 80, { steps: 4 }); await p.mouse.up(); await p.fill('#by', 'zz'); };
     await report('Sample - School'); await p.click('#send'); await p.waitForFunction(() => /Both PDFs went to the office/.test(document.body.innerText), null, { timeout: 20000 });
-    ok(g.reports.length === 1 && g.reports[0].by === 'ZZ', 'report sent: picture, both PDFs and the report reached the office'); ok(g.calls.filter(x => x === 'photo').length === 3, 'one picture and two PDFs went up', g.calls);
+    ok(g.reports.length === 1 && g.reports[0].by === 'ZZ', 'report sent: picture, both PDFs and the report reached the office'); ok(g.calls.filter(x => x === 'photo').length === 3, 'one picture and two PDFs went up', g.calls); ok(g.photos.slice(0, 2).every(x => /^data:application\/pdf/.test(x.data)) && /^data:image/.test(g.photos[2].data), 'both PDFs go up before the pictures');
     await p.click('#sentDone'); await p.waitForSelector('[data-job]');
 
     // no Wi-Fi: typing on the sign screen is not wiped by the timer

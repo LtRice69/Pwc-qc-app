@@ -269,17 +269,16 @@ async function liveCall(what, arg) {
   if (what === "reports") { const r = await call("qcReports", key, arg.job); return r.reports || []; }
   if (what === "send") {
     const list = []; eachPhoto(arg, (p, name) => { p.name = p.name || name.replace(/[\\/:*?"<>|]+/g, "_"); if (p.data && !p.file) list.push(p); });
-    let n = 0; for (const p of list) { const r = await call("qcPhoto", key, arg.id, p.name, p.data, arg.job); p.file = r.file; p.data = ""; n++; persist(); ST.prog = n < list.length ? `${n + 1} of ${list.length}` : ""; if (!SEND) drawTag(); }
-    /* the two PDFs go up the same way as a photo; a PDF the office refuses 3 times no longer holds the report back (the office PC makes its own QC PDF) */
-    const D = ST.docs.find(x => x.id === arg.id);
+    /* the two PDFs go up first (people look for them first), the same way as a photo; a PDF the office refuses 3 times no longer holds the report back (the office PC makes its own QC PDF) */
+    const D = ST.docs.find(x => x.id === arg.id); let again = null;
     if (D) {
-      let again = null;
       for (const f of D.files) { if (f.file || f.refused) continue;
         try { const r = await call("qcPhoto", key, arg.id, f.name, "data:application/pdf;base64," + f.b64, arg.job); f.file = r.file; }
         catch (e) { if (!e.server || e.pin) throw e; f.tries = (f.tries || 0) + 1; if (f.tries >= 3) f.refused = e.message; else again = e; }
         await saveDocs(); }
-      if (again) throw again;
     }
+    let n = 0; for (const p of list) { const r = await call("qcPhoto", key, arg.id, p.name, p.data, arg.job); p.file = r.file; p.data = ""; n++; persist(); ST.prog = n < list.length ? `${n + 1} of ${list.length}` : ""; if (!SEND) drawTag(); }
+    if (again) throw again;
     const slim = JSON.parse(JSON.stringify(arg)); eachPhoto(slim, p => { delete p.data; }); for (const k of ["sig", "err", "tries", "nextT"]) delete slim[k];   /* the signature is in the QC report PDF */
     slim.docs = D ? D.files.filter(f => f.file).map(f => ({ kind: f.kind, name: f.name, file: f.file })) : [];
     await call("qcSubmit", key, slim); arg.slim = slim; return { ok: true, photos: n };
