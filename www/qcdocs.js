@@ -273,5 +273,21 @@
     if (o.job && o.job.hasList && ((o.job.cabinets || []).length || (o.job.parts || []).length)) out.list = { name: base + "_Shipping_Check_List.pdf", bytes: await listPdf(o) };
     return out;
   }
-  window.PWCQCDocs = { make: make, stamp: stamp, safe: safe };
+  /* pallet label, same look as the office's: size "4x6" = Zebra upright, "dymo" = 4 x 2-1/8 */
+  async function label(o) {
+    var L = await lib(), doc = await L.PDFDocument.create(), up = o.size !== "dymo", W = 288, H = up ? 432 : 153, FB = await doc.embedFont(L.StandardFonts.HelveticaBold), F = await doc.embedFont(L.StandardFonts.Helvetica), T = await doc.embedFont(L.StandardFonts.TimesRoman), pg = doc.addPage([W, H]), K = L.rgb(0, 0, 0);
+    var fit = function (t, f, s, mw) { while (s > 6 && f.widthOfTextAtSize(t, s) > mw) s -= 0.5; return s; }, put = function (t, x, y, s, f) { pg.drawText(t, { x: x, y: y, size: s, font: f, color: K }); };
+    var mid = function (t, l, r, y, s, f) { s = fit(t, f, s, r - l); put(t, l + (r - l - f.widthOfTextAtSize(t, s)) / 2, y, s, f); }, rule = function (l, y, r, w) { pg.drawLine({ start: { x: l, y: y }, end: { x: r, y: y }, thickness: w, color: K }); };
+    var job = clean(o.job), pal = clean(o.pallet), load = "LOAD " + (o.load || 1), d = new Date(), dt = (d.getMonth() + 1) + "/" + d.getDate() + "/" + d.getFullYear();
+    if (up) {
+      put("P W C", 18, 387, 34, T); [["PREMIER WOODWORKING", T, 7.5], ["CONCEPTS, LTD", T, 7.5], ["1016 RAIL DRIVE WOODSTOCK IL 60098", T, 6.8], ["815-334-0888", FB, 7]].forEach(function (a, i) { put(a[0], 130, 410 - i * 8.6, fit(a[0], a[1], a[2], 140), a[1]); });
+      rule(18, 374, 270, 1.2); mid(job, 18, 270, 347, 19, FB); rule(18, 337, 270, 1.2);
+      mid("PALLET", 18, 270, 307, 14, FB); var ps = fit(pal, FB, 150, 252); mid(pal, 18, 270, 179 - ps * 0.36, ps, FB); rule(18, 61, 270, 1.2); mid(load + "   \u00b7   " + dt, 18, 270, 31, 16, FB);
+    } else {
+      [["P W C", T, 46, 46], ["PREMIER WOODWORKING", T, 9, 60], ["CONCEPTS, LTD", T, 9, 72], ["815-334-0888", FB, 7.5, 84]].forEach(function (a) { var s = fit(a[0], a[1], a[2], H - 26); pg.drawText(a[0], { x: a[3], y: (H - a[1].widthOfTextAtSize(a[0], s)) / 2, size: s, font: a[1], rotate: L.degrees(90), color: K }); });
+      pg.drawLine({ start: { x: 89, y: 12 }, end: { x: 89, y: H - 12 }, thickness: 0.8, color: K }); mid(job, 96, 274, H - 30, 15, FB); rule(96, H - 38, 274, 1.2); put("PALLET", 96, H - 54, 9, FB); mid(pal, 96, 274, 44, 54, FB); rule(96, 34, 274, 1.2); put(load, 96, 16, 14, FB); put(dt, 274 - F.widthOfTextAtSize(dt, 9), 18, 9, F);
+    }
+    return { name: "Pallet label " + safe(o.job) + " " + safe(o.pallet) + ".pdf", bytes: await doc.save() };
+  }
+  window.PWCQCDocs = { make: make, label: label, stamp: stamp, safe: safe };
 })();
