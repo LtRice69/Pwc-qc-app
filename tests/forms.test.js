@@ -47,6 +47,27 @@ async function circle(b) {   /* failed item: circle the problem on its photo, an
   const pdf = await p.evaluate(async () => { const j = job(), d = draft(), rep = Object.assign({}, d, { by: 'ZZ', t: Date.now() }); const D = await makeDocs(j, rep); return D.files[0].b64; }); fs.writeFileSync(OUT + '/forms-circle.pdf', Buffer.from(pdf, 'base64')); ok(pdf.length > 20000, 'circle: the QC report PDF is made with the marked photos');
   ok(!errs.length, 'circle: no page errors', errs); await c.close();
 }
+async function speak(b) {   /* notes can be spoken; the words go after what is typed, and without speech the keyboard microphone is pointed out */
+  const SR = () => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.sr = this; } stop() { this.onend(); } abort() { window.srGone = 1; } }; window.say = (t, err) => { if (t) sr.onresult({ results: [[{ transcript: t }]] }); if (err) sr.onerror({ error: err }); sr.onend(); }; };
+  const NO = () => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; }, NAT = () => { window.Capacitor = { isNativePlatform: () => true, Plugins: { PwcSpeech: { listen: () => window.natNo ? Promise.reject(new Error('none')) : Promise.resolve({ text: 'door is bent' }) } } }; };
+  for (const [n, init] of [['web', SR], ['none', NO], ['tablet', NAT]]) {
+    const c = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' }), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message)); await p.addInitScript(init);
+    await p.route('**/qc.html', async r => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(ROOT, 'qc.html'), 'utf8').replace('window.PWC_QC_CONFIG={mode:"app"}', 'window.PWC_QC_CONFIG={mode:"demo"}') })); await p.route('https://fonts.googleapis.com/**', r => r.abort());
+    await p.goto('http://localhost:8482/qc.html'); await p.click('[data-job="Hargrave - Lemont Fire Station #4"]'); await p.click('#newPal'); await p.click('[data-all] >> nth=0'); await p.click('#ppGo'); await p.click('[data-qc="c:B1@kitchen"]');
+    await p.click('[data-seg="pass"] [data-v="No"]'); await p.click('[data-why="Chip"]'); const mic = '#cmt + .mic .btn', val = () => p.inputValue('#cmt'), msg = () => p.innerText('#cmt + .mic span'), W = 'speak ' + n + ': ';
+    await p.click(mic);
+    if (n === 'web') {
+      ok(/Listening/.test(await p.innerText(mic)), W + 'shows that it is listening'); await p.screenshot({ path: OUT + '/forms-speak.png' }); await p.evaluate(() => say('left door is scratched'));
+      ok(await val() === 'Chip, left door is scratched' && await p.evaluate(() => ST.form.comment === 'Chip, left door is scratched' && !!document.querySelector('[data-why="Chip"].on')), W + 'the words go after the reason and are kept', await val());
+      await p.click(mic); await p.evaluate(() => say('', 'no-speech')); ok(/Nothing heard/.test(await msg()), W + 'nothing said changes nothing'); await p.click(mic); await p.evaluate(() => say('', 'network')); ok(/Wi-Fi/.test(await msg()), W + 'no Wi-Fi is explained');
+      await p.click(mic); await p.evaluate(() => say('', 'not-allowed')); ok(/keyboard/.test(await msg()) && await val() === 'Chip, left door is scratched', W + 'a blocked microphone points to the keyboard');
+      await p.click(mic); await p.click('#app [data-back]'); await p.click('#lfSave'); await p.waitForSelector('#addTo'); ok(await p.evaluate(() => window.srGone === 1), W + 'leaving the form stops listening');
+      await p.click('#app [data-back]'); await p.click('#goHw'); await p.click('#hwN + .mic .btn'); await p.evaluate(() => say('box is open')); ok(await p.evaluate(() => draft().hw.note === 'Box is open'), W + 'the hardware note too');
+    } else if (n === 'none') ok(/keyboard/.test(await msg()) && await p.evaluate(() => document.activeElement.id === 'cmt'), W + 'opens the box and points to the keyboard microphone');
+    else { await p.waitForFunction(() => /bent/.test(document.querySelector('#cmt').value)); ok(await val() === 'Chip, door is bent', W + "Android's voice typing fills the note"); await p.evaluate(() => { window.natNo = 1; }); await p.click(mic); await p.waitForFunction(() => /keyboard/.test(document.querySelector('#cmt + .mic span').textContent)); ok(true, W + 'a tablet without voice typing points to the keyboard'); }
+    ok(!errs.length, W + 'no page errors', errs); await c.close();
+  }
+}
 async function full(b) {   /* a tablet without space must not hang or keep quiet */
   const c = await b.newContext({ serviceWorkers: 'block' }), p = await c.newPage(); await p.route('**/qc.html', async r => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(ROOT, 'qc.html'), 'utf8').replace('mode:"app"', 'mode:"demo"') })); await p.route('https://fonts.googleapis.com/**', r => r.abort());
   await p.goto('http://localhost:8482/qc.html'); await p.waitForSelector('[data-job]');
@@ -60,7 +81,7 @@ async function shop(b, size) {
   await p.goto('http://localhost:8482/index.html'); await p.waitForSelector('#sUrl'); await p.locator('#sheet').click({ position: { x: 3, y: 3 } }); ok(await p.isVisible('#bSetup'), W + 'not set up: the first screen offers the setup');
   await p.evaluate(() => { localStorage.setItem('pwc_api', 'https://script.google.com/macros/s/TEST/exec'); localStorage.setItem('pwc_me', 'Alex'); }); await p.reload(); await p.waitForSelector('[data-open]');
   const pin = async () => { for (const k of ['4', '3', '2', '1', 'OK']) await p.click(`[data-k="${k}"]`); };
-  await p.click('[data-open="t2"]'); await p.fill('#eN', 'Use the long rails'); await p.locator('#sheet').click({ position: { x: 3, y: 3 } }); ok(await p.isVisible('#eN'), W + 'a tap outside does not throw away typing');
+  await p.click('[data-open="t2"]'); await p.fill('#eN', 'Use the long rails'); ok(await p.isVisible('#eN + .mic .btn'), W + 'schedule notes can be spoken'); await p.locator('#sheet').click({ position: { x: 3, y: 3 } }); ok(await p.isVisible('#eN'), W + 'a tap outside does not throw away typing');
   await p.click('#eSave'); await p.waitForSelector('.pinpad'); await p.click('#bX'); ok(await p.inputValue('#eN') === 'Use the long rails', W + 'cancelling the PIN gives the form back as typed');
   await p.click('#eSave'); await pin(); await p.waitForFunction(() => document.querySelector('#sheet').hidden); await p.waitForTimeout(300); ok(M.items.find(i => i.id === 't2').note === 'Use the long rails', W + 'the PIN saves it');
   refuse = 'addManual'; await p.click('[data-tab="deliv"]'); await p.click('#bAddDl'); await p.fill('#vJ', 'Sample Gym'); await p.fill('#vA', '5 Elm St'); await p.check('#vP'); await p.screenshot({ path: `${OUT}/forms-${size.width}-deliv.png` }); await p.click('#vGo'); await p.waitForFunction(() => /busy/.test((document.querySelector('#ve') || {}).textContent));
@@ -75,6 +96,6 @@ async function shop(b, size) {
 (async () => {
   await new Promise(r => srv.listen(8482, r)); const b = await chromium.launch(), sz = [{ width: 1280, height: 800 }, { width: 390, height: 844 }];
   const go = (f, ...a) => f(b, ...a).catch(e => ok(false, f.name + ' stopped: ' + String(e.message).slice(0, 300) + (e.stack.match(/forms\.test\.js:\d+:\d+/) || [''])[0]));
-  try { await Promise.all([go(full), go(circle), ...sz.map(s => go(qc, s)), ...sz.map(s => go(shop, s))]); } finally { await b.close(); srv.close(); }
+  try { await Promise.all([go(full), go(circle), go(speak), ...sz.map(s => go(qc, s)), ...sz.map(s => go(shop, s))]); } finally { await b.close(); srv.close(); }
   console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();
