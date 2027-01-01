@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://api.github.com https://github.com https://objects.githubusercontent.com https://release-assets.githubusercontent.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script src="build.js"></script><script src="qcdocs.js"></script><script src="mic.js"></script><script>window.PWC_QC_CONFIG={mode:"app"};</script>
+<script src="build.js"></script><script src="qcdocs.js"></script><script src="mic.js"></script><script>window.PWC_QC_CONFIG={mode:"app"}; if (/[?&]practice=1/.test(location.search)) window.PWC_QC_CONFIG = { mode: "demo", practice: 1 };</script>
 </head><body>
 <title>PWC QC</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -180,9 +180,10 @@ const roomT = r => /^room\b/i.test(r || "") ? r : "Room " + (r || "-");   // "Ro
 const STD_HW = ["Grommet", "Brackets", "Shelf Clip", "Extra Key", "Alum. Counter Support", "Screw For Alum Angle To Counter-Top", "Extra Feet", "Leg Adjustment Tool", "Extra Toe Clip", "Biscuit Joint", "Field Seam Kit", "Aluminum Angle"];
 
 /* ---------- storage: IndexedDB (falls back to memory) ---------- */
+const PRACTICE = !!(window.PWC_QC_CONFIG && window.PWC_QC_CONFIG.practice);   /* the real app with sample jobs (qc.html?practice=1): its own storage, nothing is sent */
 const Store = (() => {
   let db = null, mem = {}, bad = false;
-  const open = () => new Promise(res => { try { const r = indexedDB.open("pwc_qc", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => res(); } catch (e) { res(); } });
+  const open = () => new Promise(res => { try { const r = indexedDB.open(PRACTICE ? "pwc_qc_practice" : "pwc_qc", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => res(); } catch (e) { res(); } });
   const get = k => new Promise(res => { if (!db) return res(mem[k]); try { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(mem[k]); } catch (e) { res(mem[k]); } });
   const set = (k, v) => new Promise(res => { mem[k] = v; if (!db) return res(); try { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = () => { bad = false; res(); }; tx.onerror = tx.onabort = () => { bad = true; res(); }; } catch (e) { bad = true; res(); } });
   return { open, get, set, isBad: () => bad };
@@ -497,7 +498,7 @@ window.addEventListener("popstate", () => {
   const mk = document.querySelector(".mk"); if (mk) { mk.end(); return stay(); }
   if (document.querySelector(".cam")) return stay();   /* the camera closes itself, the form stays */
   if (document.querySelector(".sheet")) { document.querySelectorAll(".sheet").forEach(s => s.remove()); return stay(); }
-  if (MODE === "app" && (ST.screen === "jobs" || ST.screen === "key")) { saveNow().then(() => location.replace("index.html#pwc")); return; }
+  if ((MODE === "app" || PRACTICE) && (ST.screen === "jobs" || ST.screen === "key")) { saveNow().then(() => location.replace("index.html#pwc")); return; }
   const was = ST.screen; back(); if (ST.screen === was) stay();
 });
 window.addEventListener("pagehide", () => saveNow());
@@ -530,12 +531,13 @@ function waitBanner() {
 const bottomBack = () => `<div class="row" style="margin-top:14px"><button class="btn ghost" data-back>‹ Back</button></div>`;
 function wireCommon(app) { const b = $("sendNow"); if (b) b.onclick = () => flushOutbox("tap"); const k = $("pinNow"); if (k) k.onclick = () => go("key"); app.querySelectorAll("[data-back]").forEach(x => x.onclick = back); }
 
+const PRACT = `<a class="btn big" id="practice" href="qc.html?practice=1">Practice first</a><div class="sub" style="margin-top:6px">Sample jobs, no PIN. Nothing is sent to the office.</div>`;
 /* 0. PIN, once per tablet. The link is the Shop Schedule link this device was set up with. */
 function scrKey(app) {
-  if (MODE === "app" && !apiLink()) { app.innerHTML = `${outboxBanner()}<h1>Set up this tablet first</h1><p class="sub">Scan the setup QR on the Shop screen. Then come back here and enter the PIN.</p><a class="btn primary big" href="index.html#pwc">Go to setup</a>`; return; }
+  if (MODE === "app" && !apiLink()) { app.innerHTML = `${outboxBanner()}<h1>Set up this tablet first</h1><p class="sub">Scan the setup QR on the Shop screen. Then come back here and enter the PIN.</p><a class="btn primary big" href="index.html#pwc">Go to setup</a>${PRACT}`; return; }
   app.innerHTML = `${outboxBanner()}<h1>Enter the PIN</h1><p class="sub">Once on this tablet. Use the Lead PIN from the Shop Schedule.</p>
     <label class="f" for="kw">PIN</label><input type="password" inputmode="numeric" id="kw" maxlength="8" autocomplete="off" style="max-width:220px;font-size:22px;letter-spacing:.2em">
-    <div class="bad" id="kwErr" role="alert" style="margin-top:8px"></div><button class="btn primary big" id="kwGo">Start QC</button>`;
+    <div class="bad" id="kwErr" role="alert" style="margin-top:8px"></div><button class="btn primary big" id="kwGo">Start QC</button>${PRACT}`;
   const start = async () => { const pin = $("kw").value.trim(); if (!pin) return; $("kwGo").disabled = true; $("kwErr").textContent = "";
     try {
       let dev = await Store.get("dev"); if (!dev) { dev = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join(""); await Store.set("dev", dev); }
@@ -547,7 +549,7 @@ function scrKey(app) {
 function scrJobs(app) {
   const q = norm(ST.search);
   const list = ST.jobs.filter(j => !q || norm(j.name).includes(q));
-  app.innerHTML = `${MODE === "demo" ? `<div class="banner info"><span class="grow"><b>Test mode.</b> Sample jobs, nothing leaves this browser. The <b>Office (test)</b> tab shows what the office PC gets.</span></div>
+  app.innerHTML = `${MODE === "demo" ? `<div class="banner info"><span class="grow"><b>${PRACTICE ? "Practice" : "Test mode"}.</b> Sample jobs, nothing is sent. The <b>Office (test)</b> tab shows what the office PC gets.</span></div>
     <div class="testbar"><label><input type="checkbox" id="offT" ${ST.offline ? "checked" : ""}> Pretend there's no Wi-Fi</label><button class="btn small ghost" id="resetT">Reset test data</button></div>` : ""}
     ${outboxBanner()}
     <h1>Jobs</h1><div class="sub">Lists from the office PC · ${ST.listsT ? "sent " + fmtT(ST.listsT) : "not sent yet"} <button class="btn small ghost" id="refresh" ${ST.busy ? "disabled" : ""}>${ST.busy ? "Loading…" : "Refresh"}</button></div>
@@ -558,7 +560,7 @@ function scrJobs(app) {
     ${ST.hidden ? `<div class="sub" style="margin-top:8px">${plural(ST.hidden, "other folder")} on A: not shown, because there is no packing list, delivery date or PWC app job in it. <button class="btn small ghost" id="allJobs">Show all folders</button></div>` : ""}
     <button class="btn" style="margin-top:12px" id="otherJob">+ Other job (not on the list)</button>
     ${ST.docs.length ? `<h2 style="margin-top:20px">Print again</h2><div class="sub">The last reports sent from this tablet.</div><div class="list" style="margin-top:8px">${ST.docs.slice().reverse().map(D => `<button class="li" data-doc="${esc(D.id)}"><span class="mark">🖨</span><span class="t"><b>${esc(D.job)}</b><span>${esc(D.by)} · ${fmtT(D.t)} · ${D.files.length === 2 ? "QC report + Shipping Check List" : "QC report"}</span></span></button>`).join("")}</div>` : ""}
-    ${MODE === "app" ? `<div class="sub" style="margin-top:18px">PWC QC app ${esc((window.PWC_QC_BUILD || {}).version || "")} · <a href="#" id="chgLink">enter the PIN again</a> · <a href="#" id="chkUp">check for update</a></div>` : ""}`;
+    ${MODE === "app" ? `<div class="sub" style="margin-top:18px">PWC QC app ${esc((window.PWC_QC_BUILD || {}).version || "")} · <a href="#" id="chgLink">enter the PIN again</a> · <a href="#" id="chkUp">check for update</a> · <a href="qc.html?practice=1">practice</a></div>` : ""}`;
   app.querySelectorAll("[data-job]").forEach(b => b.onclick = () => openJob(b.dataset.job));
   app.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => { ST.sent = b.dataset.doc; go("sent"); });
   if ($("chgLink")) $("chgLink").onclick = e => { e.preventDefault(); go("key"); };
@@ -1035,7 +1037,7 @@ $("toShop").onclick = e => { e.preventDefault(); leaveForm(async () => { await s
   await Store.open();
   try { const t = await Store.get("tablet"); if (t) Object.assign(ST, { drafts: t.drafts || {}, outbox: t.outbox || [], sentLog: t.sentLog || [], jobs: t.jobs || [], manual: t.manual || {}, recent: t.recent || [], listsT: t.listsT || 0, hidden: t.hidden || 0 }); } catch (e) {}
   try { ST.docs = (await Store.get("docs")) || []; } catch (e) {}
-  $("modeTag").textContent = MODE === "demo" ? "test mode" : "";
+  $("modeTag").textContent = PRACTICE ? "practice" : MODE === "demo" ? "test mode" : "";
   if (MODE !== "demo") {
     $("viewTabs").hidden = true; ST.key = (await Store.get("key")) || "";
     if (MODE === "app") { ST.reps = (await Store.get("reps")) || {}; if (!/^[a-z0-9]{8,40}\.[\w-]{40,}$/i.test(ST.key)) ST.key = ""; }   /* an old key word is not a sign in */

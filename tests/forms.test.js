@@ -68,6 +68,15 @@ async function speak(b) {   /* notes can be spoken; the words go after what is t
     ok(!errs.length, W + 'no page errors', errs); await c.close();
   }
 }
+async function practice(b) {   /* a tablet that is not set up can try the whole form: sample jobs, both PDFs, nothing is sent, real reports are not touched */
+  const c = await b.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' }), p = await c.newPage(), errs = [], out = []; p.on('pageerror', e => errs.push(e.message)); await c.route(u => u.hostname !== 'localhost', r => { if (!/fonts/.test(r.request().url())) out.push(r.request().url()); r.abort(); });
+  await p.goto('http://localhost:8482/qc.html'); await p.waitForSelector('#practice'); await p.evaluate(() => Store.set('tablet', { outbox: [], sentLog: [], drafts: { 'Real - Job': { items: [], pallets: [] } } })); await p.click('#practice');
+  await p.waitForSelector('[data-job]'); ok(/Practice/.test(await p.innerText('#app')) && await p.evaluate(() => !ST.drafts['Real - Job']), 'practice: opens without setup or PIN, apart from real reports');
+  await p.click('[data-job="Hargrave - Lemont Fire Station #4"]'); await p.click('#newPal'); await p.click('[data-all] >> nth=0'); await p.click('#ppGo'); await p.setInputFiles('.photos input[multiple]', { name: 'a.png', mimeType: 'image/png', buffer: PNG }); await p.waitForSelector('[data-phdel]'); await p.click('[data-seg="lbl"] [data-v="No"]'); await p.click('#app [data-back]');
+  await p.click('#goSign'); await p.click('[data-seg="tr0"] button:nth-child(1)'); await p.click('[data-seg="cl0"] [data-v="Yes"]'); await p.click('[data-seg="pr0"] [data-v="Yes"]'); await p.fill('#by', 'zz'); await p.check('#ack'); await p.locator('#sig').scrollIntoViewIfNeeded(); const s = await p.locator('#sig').boundingBox(); await p.mouse.move(s.x + 20, s.y + 20); await p.mouse.down(); await p.mouse.move(s.x + 120, s.y + 60, { steps: 5 }); await p.mouse.up();
+  await p.click('#send'); await p.waitForSelector('#sentDone', { timeout: 15000 }); ok(await p.evaluate(() => ST.sent && ST.docs.slice(-1)[0].files.length === 2), 'practice: Send makes both PDFs'); await p.screenshot({ path: OUT + '/forms-practice-sent.png', fullPage: true }); await p.click('#sentDone'); await p.waitForTimeout(300);
+  ok(!out.length, 'practice: nothing goes out', out); await p.goto('http://localhost:8482/qc.html'); await p.waitForSelector('#practice'); ok(await p.evaluate(() => !!ST.drafts['Real - Job'] && !ST.outbox.length && !ST.docs.length), 'practice: real reports are as they were'); ok(!errs.length, 'practice: no page errors', errs); await c.close();
+}
 async function full(b) {   /* a tablet without space must not hang or keep quiet */
   const c = await b.newContext({ serviceWorkers: 'block' }), p = await c.newPage(); await p.route('**/qc.html', async r => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(ROOT, 'qc.html'), 'utf8').replace('mode:"app"', 'mode:"demo"') })); await p.route('https://fonts.googleapis.com/**', r => r.abort());
   await p.goto('http://localhost:8482/qc.html'); await p.waitForSelector('[data-job]');
@@ -96,6 +105,6 @@ async function shop(b, size) {
 (async () => {
   await new Promise(r => srv.listen(8482, r)); const b = await chromium.launch(), sz = [{ width: 1280, height: 800 }, { width: 390, height: 844 }];
   const go = (f, ...a) => f(b, ...a).catch(e => ok(false, f.name + ' stopped: ' + String(e.message).slice(0, 300) + (e.stack.match(/forms\.test\.js:\d+:\d+/) || [''])[0]));
-  try { await Promise.all([go(full), go(circle), go(speak), ...sz.map(s => go(qc, s)), ...sz.map(s => go(shop, s))]); } finally { await b.close(); srv.close(); }
+  try { await Promise.all([go(full), go(circle), go(speak), go(practice), ...sz.map(s => go(qc, s)), ...sz.map(s => go(shop, s))]); } finally { await b.close(); srv.close(); }
   console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();
