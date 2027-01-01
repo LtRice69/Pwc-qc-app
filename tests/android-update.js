@@ -30,26 +30,27 @@ async function js(code) {
     } catch (e) { if (i === 19) throw e; await sleep(2000); }
   }
 }
-const stop = () => adb('shell', 'am', 'force-stop', PKG), start = async () => { adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity'); await sleep(6000); };
+// like a person: leave the app first, then it is closed (Android writes the small stored settings to disk a few seconds later)
+const stop = async () => { adb('shell', 'input', 'keyevent', 'HOME'); await sleep(12000); adb('shell', 'am', 'force-stop', PKG); }, start = async () => { adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity'); await sleep(6000); };
 const ver = () => js('(window.PWC_QC_BUILD||{}).version'), look = () => js('Capacitor.Plugins.PwcUpdate.check()');
 const state = () => adb('shell', 'run-as', PKG, 'cat', 'shared_prefs/PwcUpdate.xml');
 const DB = 'new Promise(function(ok,no){var r=indexedDB.open("upd_test",1);r.onupgradeneeded=function(){r.result.createObjectStore("s")};r.onerror=no;r.onsuccess=function(){';
 
 (async () => {
-  stop(); site('9.9.1'); await start();
+  await stop(); site('9.9.1'); await start();
   const first = await ver(); check('starts with the screens that are built in', first !== '9.9.1', first);
   await js('localStorage.setItem("upd_test","kept")'); await js(DB + 'var t=r.result.transaction("s","readwrite");t.objectStore("s").put("report","k");t.oncomplete=function(){ok(1)}}})');
   let r = await look(); for (let i = 0; i < 10 && !r.ready; i++) { await sleep(2000); r = await look(); }
   check('new screens come down by themselves', r.ready === '9.9.1', r);
   check('nothing changes on the screen until they are opened', await ver() === first);
-  stop(); await start();
+  await stop(); await start();
   check('the next start opens the new screens', await ver() === '9.9.1', await ver());
-  check('same address, stored setup kept', await js('location.origin+localStorage.getItem("upd_test")') === 'https://localhostkept');
+  const kept = await js('location.origin+" "+localStorage.getItem("upd_test")'); check('same address, stored setup kept', kept === 'https://localhost kept', kept);
   check('waiting reports kept', await js(DB + 'var g=r.result.transaction("s").objectStore("s").get("k");g.onsuccess=function(){ok(g.result)}}})') === 'report');
   check('print, save and voice still reachable', await js('["PwcPrint","PwcSpeech","PwcUpdate"].every(function(n){return Capacitor.isPluginAvailable(n)})') === true);
   await sleep(2000); check('the new screens are marked good', /name="trial" value="0"/.test(state()), state());
 
-  up = false; stop(); await start(); check('no Wi-Fi: the last screens still open', await ver() === '9.9.1'); check('no Wi-Fi: the check stays quiet', !(await look()).ready); up = true;
+  up = false; await stop(); await start(); check('no Wi-Fi: the last screens still open', await ver() === '9.9.1'); check('no Wi-Fi: the check stays quiet', !(await look()).ready); up = true;
 
   site('9.9.2', () => {}); fs.appendFileSync(SITE + '/app.js', '\n// changed on the way\n');
   r = await look(); check('a file that did not arrive whole is refused', !r.ready && /whole/.test(r.error || ''), r);
