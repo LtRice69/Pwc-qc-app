@@ -33,6 +33,20 @@ async function qc(b, size) {
   await p.click('[data-job="Hargrave - Lemont Fire Station #4"]'); await p.click('#trash'); await p.click('#askYes'); ok(await p.evaluate(() => !hasDraft(ST.job)), W + 'a started report can be thrown away');
   ok(!errs.length, W + 'no page errors', errs); await c.close();
 }
+async function circle(b) {   /* failed item: circle the problem on its photo, and the mark is in the picture that is sent and printed */
+  const c = await b.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' }), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message)); await p.route('**/qc.html', async r => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(ROOT, 'qc.html'), 'utf8').replace('mode:"app"', 'mode:"demo"') })); await p.route('https://fonts.googleapis.com/**', r => r.abort());
+  await p.goto('http://localhost:8482/qc.html'); await p.click('[data-job="Hargrave - Lemont Fire Station #4"]'); await p.click('#newPal'); await p.click('[data-all] >> nth=0'); await p.click('#ppGo'); await p.click('[data-qc="c:B1@kitchen"]');
+  const buffer = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = '#b98a55'; g.fillRect(0, 0, 1200, 900); g.strokeStyle = '#8c6337'; for (let i = 0; i < 900; i += 22) { g.beginPath(); g.moveTo(0, i); g.lineTo(1200, i + 30); g.stroke(); } g.fillStyle = '#3b2410'; g.fillRect(690, 380, 60, 34); return c.toDataURL('image/png').split(',')[1]; }), 'base64'), f = n => ({ name: n + '.png', mimeType: 'image/png', buffer });
+  const red = i => p.evaluate(async i => { const im = new Image(); im.src = ST.form.photos[i].data; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (d[k] > 190 && d[k + 1] < 70 && d[k + 2] < 70) n++; return n; }, i);
+  const ring = async () => { const q = await p.locator('#mkC').boundingBox(), X = q.x + q.width * .6, Y = q.y + q.height * .44, R = q.height * .12; await p.mouse.move(X + R, Y); await p.mouse.down(); for (let a = 0; a <= 6.4; a += .3) await p.mouse.move(X + R * Math.cos(a), Y + R * Math.sin(a)); await p.mouse.up(); };
+  await p.setInputFiles('#app .photos input[multiple]', f('a')); await p.waitForSelector('#app .ph'); ok(!(await p.$('.mk')), 'circle: a passed item does not ask'); await p.click('[data-seg="pass"] [data-v="No"]');
+  await p.setInputFiles('#app .photos input[multiple]', [f('b'), f('c')]); await p.waitForSelector('.mk'); ok(/photo 1 of 2/.test(await p.innerText('.mk')) && await p.isDisabled('#mkOk'), 'circle: a failed item opens each new photo to mark');
+  await ring(); await ring(); await p.click('#mkUndo'); await p.screenshot({ path: OUT + '/forms-circle.png' }); await p.click('#mkOk'); await p.waitForFunction(() => /2 of 2/.test((document.querySelector('.mk') || {}).innerText)); await p.evaluate(() => history.back()); await p.waitForFunction(() => !document.querySelector('.mk'));
+  ok(await red(1) > 1500 && await red(2) === 0, 'circle: the red circle is in the picture, a skipped one stays clean'); ok(await p.evaluate(() => ST.screen === 'item'), "circle: the tablet's back key leaves the photo, not the form");
+  await p.click('[data-phsee] >> nth=0'); await p.click('#phMk'); await p.waitForSelector('.mk'); await ring(); await p.click('#mkOk'); ok(await red(0) > 1500, 'circle: a photo taken earlier can be circled too'); await p.click('[data-why="Chip"]'); await p.screenshot({ path: OUT + '/forms-circle-item.png' }); await p.click('#save'); await p.waitForSelector('#addTo');
+  const pdf = await p.evaluate(async () => { const j = job(), d = draft(), rep = Object.assign({}, d, { by: 'ZZ', t: Date.now() }); const D = await makeDocs(j, rep); return D.files[0].b64; }); fs.writeFileSync(OUT + '/forms-circle.pdf', Buffer.from(pdf, 'base64')); ok(pdf.length > 20000, 'circle: the QC report PDF is made with the marked photos');
+  ok(!errs.length, 'circle: no page errors', errs); await c.close();
+}
 async function full(b) {   /* a tablet without space must not hang or keep quiet */
   const c = await b.newContext({ serviceWorkers: 'block' }), p = await c.newPage(); await p.route('**/qc.html', async r => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(ROOT, 'qc.html'), 'utf8').replace('mode:"app"', 'mode:"demo"') })); await p.route('https://fonts.googleapis.com/**', r => r.abort());
   await p.goto('http://localhost:8482/qc.html'); await p.waitForSelector('[data-job]');
@@ -61,6 +75,6 @@ async function shop(b, size) {
 (async () => {
   await new Promise(r => srv.listen(8482, r)); const b = await chromium.launch(), sz = [{ width: 1280, height: 800 }, { width: 390, height: 844 }];
   const go = (f, ...a) => f(b, ...a).catch(e => ok(false, f.name + ' stopped: ' + String(e.message).slice(0, 300) + (e.stack.match(/forms\.test\.js:\d+:\d+/) || [''])[0]));
-  try { await Promise.all([go(full), ...sz.map(s => go(qc, s)), ...sz.map(s => go(shop, s))]); } finally { await b.close(); srv.close(); }
+  try { await Promise.all([go(full), go(circle), ...sz.map(s => go(qc, s)), ...sz.map(s => go(shop, s))]); } finally { await b.close(); srv.close(); }
   console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();

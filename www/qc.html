@@ -126,6 +126,12 @@ table.t th{color:var(--mute);font-weight:500;font-size:12px}
 .cambar{display:flex;align-items:center;gap:14px;padding:14px max(16px,env(safe-area-inset-left,0px)) calc(14px + env(safe-area-inset-bottom,0px));background:#111}
 .camthumbs{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto}
 .camthumbs img{width:54px;height:42px;object-fit:cover;border-radius:5px;border:1px solid #444;flex:none}
+.mk{position:fixed;inset:0;z-index:45;background:#000;display:flex;flex-direction:column}
+.mk .pic{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px}
+body:has(.mk) .toast{bottom:auto;top:calc(52px + env(safe-area-inset-top,0px))}
+.mk canvas{max-width:100%;max-height:100%;touch-action:none;cursor:crosshair}
+.mk .tip{padding:calc(12px + env(safe-area-inset-top,0px)) 16px 4px;text-align:center;font-weight:600}
+.mk .row{padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#111;justify-content:center}
 .shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;background:#e9e9e9;cursor:pointer;flex:none}
 .shutter:active{background:#bbb}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -392,30 +398,52 @@ function photoFrom(src, sw, sh) {
       const mean = sum / (s * s), sharp = lap2 / n - (lap / n) ** 2;
       return { id: uid(), data, w, h, warn: mean < 45 ? "Too dark" : sharp < 40 ? "Blurry" : "" };
 }
+/* draw on a photo with a finger: red line with a white edge, saved into the picture itself so the PDF, the office and the email folder all show it */
+function markPhoto(p, done, title) {
+  const ov = document.createElement("div"); ov.className = "mk"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Circle the problem");
+  ov.innerHTML = `<div class="tip">${esc(title || "Circle the problem with your finger")}</div><div class="pic"><canvas id="mkC"></canvas></div><div class="row"><button class="btn" id="mkUndo" disabled>Undo</button><button class="btn" id="mkNo">No circle</button><button class="btn primary" id="mkOk" disabled>Save circle</button></div>`;
+  const im = new Image(), cv = ov.querySelector("canvas"), cx = cv.getContext("2d"), L = []; let cur = null;
+  const end = () => { if (!ov.isConnected) return; ov.remove(); done(); }; ov.end = end;
+  const draw = () => { cx.drawImage(im, 0, 0); const w = Math.max(5, Math.max(cv.width, cv.height) / 110); cx.lineCap = cx.lineJoin = "round";
+    for (const [c, k] of [["#fff", 1.9], ["#e5140a", 1]]) for (const l of L) { cx.strokeStyle = c; cx.lineWidth = w * k; cx.beginPath(); l.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke(); }
+    $("mkUndo").disabled = $("mkOk").disabled = !L.length; };
+  im.onerror = end; im.onload = () => { cv.width = im.width; cv.height = im.height; document.body.appendChild(ov); draw(); };
+  const pt = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; };
+  cv.onpointerdown = e => { if (cur) return; e.preventDefault(); cur = [pt(e)]; try { cv.setPointerCapture(e.pointerId); } catch (x) {} };
+  cv.onpointermove = e => { if (!cur) return; cur.push(pt(e)); if (cur.length === 2) L.push(cur); draw(); };
+  cv.onpointerup = cv.onpointercancel = () => { cur = null; };
+  ov.querySelector("#mkUndo").onclick = () => { L.pop(); draw(); };
+  ov.querySelector("#mkNo").onclick = end;
+  ov.querySelector("#mkOk").onclick = () => { p.data = cv.toDataURL("image/jpeg", 0.82); p.marked = (p.marked || 0) + 1; persist(); end(); };
+  im.src = p.data;
+}
+/* new photos of a failed item: one after the other */
+function markEach(list, done) { const n = list.length; let i = 0; const next = () => { if (i >= n) return done(); const p = list[i++]; markPhoto(p, next, `Circle the problem with your finger${n > 1 ? ` (photo ${i} of ${n})` : ""}`); }; next(); }
 let PHS = {};
 /* 📷 Camera = one shot, you stay on this screen (tap again for the next). 🖼 Pick several = choose many from the gallery at once. */
 function photoBlock(arr, label) {
   const k = "ph" + uid(); PHS[k] = arr;
-  return `<div class="photos">${arr.map((p, i) => `<div class="ph">${p.data ? `<img src="${p.data}" alt="${esc(label)} ${i + 1}, tap to see it big" data-phsee="${k}:${i}">` : `<span class="phx">photo</span>`}${p.warn ? `<div class="w">${esc(p.warn)}</div>` : ""}<button class="x" data-phdel="${k}:${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join("")}
+  return `<div class="photos">${arr.map((p, i) => `<div class="ph">${p.data ? `<img src="${p.data}" alt="${esc(label)} ${i + 1}, tap to see it big" data-phsee="${k}:${i}">` : `<span class="phx">photo</span>`}${p.warn || p.marked ? `<div class="w" ${p.marked ? `style="background:var(--bad)"` : ""}>${p.marked ? "Circled" : esc(p.warn)}</div>` : ""}<button class="x" data-phdel="${k}:${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join("")}
     <button type="button" class="btn small" data-cam="${k}">📷 Camera</button><input type="file" accept="image/*" capture="environment" data-phadd="${k}" hidden aria-label="${esc(label)}: camera">
     <span class="btn camera small">🖼 Pick several<input type="file" accept="image/*" multiple data-phadd="${k}" aria-label="${esc(label)}: pick several"></span>
     ${arr.length ? `<span class="sub">${plural(arr.length, "photo")}</span>` : ""}</div>`;
 }
 function rowCam(arr, label) { const k = "ph" + uid(); PHS[k] = arr;
   return `<button type="button" class="btn small rowcam" data-cam="${k}" aria-label="Take a picture of ${esc(label)}">📷${arr.length ? " " + arr.length : ""}</button><input type="file" accept="image/*" capture="environment" data-phadd="${k}" hidden aria-label="${esc(label)}: camera">`; }
-function wirePhotos(root, redraw) {
+function wirePhotos(root, redraw, failed) {   /* failed = the photos of an item that did not pass: ask to circle the problem */
+  const added = (arr, from) => { persist(); redraw(); const neu = arr.slice(from).filter(p => p.data); if (failed && failed === arr && neu.length) markEach(neu, redraw); };
   root.querySelectorAll("[data-phadd]").forEach(inp => inp.onchange = async () => {
-    const arr = PHS[inp.dataset.phadd]; const files = [...inp.files]; if (!files.length) return; let warn = "";
+    const arr = PHS[inp.dataset.phadd]; const files = [...inp.files], from = arr.length; if (!files.length) return; let warn = "";
     for (const f of files) { try { const p = await readPhoto(f); arr.push(p); if (p.warn) warn = p.warn; } catch (e) { toast(e.message); } }
     if (warn) toast(`A photo looks ${warn.toLowerCase()} - retake it if you can't see the detail.`, 3500);
-    persist(); redraw(); });
+    added(arr, from); });
   root.querySelectorAll("[data-cam]").forEach(b => b.onclick = () => {
     const k = b.dataset.cam, inp = root.querySelector(`input[data-phadd="${k}"][capture]`);
     if (CAM_BLOCKED || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return inp.click();
-    liveCam(PHS[k], redraw);
+    const from = PHS[k].length, arr = PHS[k]; liveCam(arr, () => added(arr, from));
   });
   root.querySelectorAll("[data-phdel],[data-phsee]").forEach(b => b.onclick = () => { const [k, i] = (b.dataset.phdel || b.dataset.phsee).split(":"), arr = PHS[k], p = arr[+i]; if (!p) return;
-    sheet(`${p.data ? `<img class="bigph" src="${p.data}" alt="Photo ${+i + 1}">` : ""}${p.warn ? `<div class="warn" style="margin-bottom:10px">${esc(p.warn)}</div>` : ""}<div class="row"><button class="btn danger" id="phRm">Remove photo</button><button class="btn primary" data-close>Keep photo</button></div>`, sh => { $("phRm").onclick = () => { const at = arr.indexOf(p); if (at >= 0) arr.splice(at, 1); sh.remove(); persist(); redraw(); }; }); });
+    sheet(`${p.data ? `<img class="bigph" src="${p.data}" alt="Photo ${+i + 1}">` : ""}${p.warn ? `<div class="warn" style="margin-bottom:10px">${esc(p.warn)}</div>` : ""}<div class="row">${p.data ? `<button class="btn" id="phMk">⭕ Circle a problem</button>` : ""}<button class="btn danger" id="phRm">Remove photo</button><button class="btn primary" data-close>Keep photo</button></div>`, sh => { if ($("phMk")) $("phMk").onclick = () => { sh.remove(); markPhoto(p, redraw); }; $("phRm").onclick = () => { const at = arr.indexOf(p); if (at >= 0) arr.splice(at, 1); sh.remove(); persist(); redraw(); }; }); });
 }
 /* live camera: tap the big button again and again - every tap is saved - then Done. If the page isn't allowed the live camera, the 📷 button opens the normal camera instead. */
 let CAM_BLOCKED = false;
@@ -442,7 +470,7 @@ function wireSeg(root, name, on) { const g = root.querySelector(`[data-seg="${na
 
 /* ---------- navigation: back in the top bar, at the bottom, and the tablet's own back key ---------- */
 const PARENT = { job: "jobs", pallet: "job", palpick: "pallet", item: null, pick: "job", hw: "job", sign: "job", loadpal: "pallet" };
-const formStr = () => ST.form ? JSON.stringify([ST.form.pass, ST.form.comment, ST.form.pallet, ST.form.photos.map(p => p.id), (ST.form.labelPhoto || []).map(p => p.id)]) : "";
+const formStr = () => ST.form ? JSON.stringify([ST.form.pass, ST.form.comment, ST.form.pallet, ST.form.photos.map(p => p.id + (p.marked || "")), (ST.form.labelPhoto || []).map(p => p.id)]) : "";
 function leaveForm(go2) {   /* an item that was changed but not saved: ask first */
   if (ST.screen !== "item" || !ST.form || formStr() === ST.formWas) return go2();
   sheet(`<h2 style="margin-top:0">Save ${esc(ST.form.num)}?</h2><p class="sub">You changed this item and did not save it.</p><div class="row"><button class="btn primary" id="lfSave">Save</button><button class="btn danger" id="lfNo">Leave without saving</button><button class="btn" data-close>Stay here</button></div>`, sh => {
@@ -465,6 +493,7 @@ function go(screen, isBack) {
 }
 const stay = () => { try { history.pushState({ qc: 1 }, ""); } catch (e) {} };
 window.addEventListener("popstate", () => {
+  const mk = document.querySelector(".mk"); if (mk) { mk.end(); return stay(); }
   if (document.querySelector(".cam")) return stay();   /* the camera closes itself, the form stays */
   if (document.querySelector(".sheet")) { document.querySelectorAll(".sheet").forEach(s => s.remove()); return stay(); }
   if (MODE === "app" && (ST.screen === "jobs" || ST.screen === "key")) { saveNow().then(() => location.replace("index.html#pwc")); return; }
@@ -692,14 +721,14 @@ function scrItem(app) {
     <label class="f">Pass QC</label>${seg("pass", F.pass === true ? "Yes" : F.pass === false ? "No" : "", ["Yes", "No"], { Yes: "yes", No: "no" })}
     ${F.pass === false ? `<div class="banner bad">QC failed - Martin gets an email as soon as this report is sent. It stays off the truck.</div>` : ""}
     <label class="f" for="cmt">Comment${F.pass === false ? " - what's wrong? (required)" : ""}</label>${F.pass === false ? `<div class="chips" style="margin-bottom:8px">${WHY.map(w => `<button type="button" class="chip why ${F.comment.split(", ").includes(w) ? "on" : ""}" data-why="${w}">${w}</button>`).join("")}</div>` : ""}<textarea id="cmt" placeholder="${F.pass === false ? "Goes in the email to Martin" : "Optional"}">${esc(F.comment)}</textarea>
-    <label class="f">Photos <span class="sub">(optional - the pallet photo is what's required)</span></label>${photoBlock(F.photos, "Item photo")}
+    <label class="f">Photos <span class="sub">${F.pass === false ? "(take one, then circle the problem with your finger)" : "(optional - the pallet photo is what's required)"}</span></label>${photoBlock(F.photos, "Item photo")}
     ${!isCab ? `<label class="f">Part label photo <span class="sub">(optional)</span></label>${photoBlock(F.labelPhoto, "Label photo")}` : ""}
     <button class="btn primary big" id="save">Save</button>
     ${F._edit != null ? `<button class="btn ghost danger" id="takeOff" style="margin-top:10px">Take ${esc(F.num)} out of this report</button>` : ""}
     <div class="row" style="margin-top:10px;justify-content:space-between"><button class="btn ghost" data-back>‹ Back</button>${inRun ? `<button class="btn ghost" id="skip">Skip ›</button>` : ""}</div>`;
   app.querySelectorAll("[data-pal]").forEach(b => b.onclick = () => { F.pallet = b.dataset.pal; redraw(); });
   if ($("newPalI")) $("newPalI").onclick = () => { F.pallet = nextPalletName(j); draftPallet(F.pallet, F.load); persist(); redraw(); toast(`New pallet ${F.pallet}`); };
-  wirePhotos(app, redraw);
+  wirePhotos(app, redraw, F.pass === false ? F.photos : null);
   $("cmt").oninput = e => F.comment = e.target.value;
   wireSeg(app, "pass", v => { F.pass = v === "Yes"; redraw(); });
   if ($("skip")) $("skip").onclick = () => { ST.form = null; nextInQueue(); };
