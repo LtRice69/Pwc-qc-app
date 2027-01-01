@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script src="build.js"></script><script>window.PWC_QC_CONFIG={mode:"app"};</script>
+<script src="build.js"></script><script src="qcdocs.js"></script><script>window.PWC_QC_CONFIG={mode:"app"};</script>
 </head><body>
 <title>PWC QC</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -243,7 +243,11 @@ async function liveCall(what, arg) {
   if (what === "send") {
     const list = []; eachPhoto(arg, (p, name) => { p.name = p.name || name.replace(/[\\/:*?"<>|]+/g, "_"); if (p.data && !p.file) list.push(p); });
     let n = 0; for (const p of list) { const r = await call("qcPhoto", key, arg.id, p.name, p.data); p.file = r.file; p.data = ""; n++; persist(); }
+    /* the two PDFs go up the same way as a photo; a PDF that will not go up never holds the report back (the office PC makes its own QC PDF) */
+    const D = ST.docs.find(x => x.id === arg.id);
+    if (D) for (const f of D.files) { if (f.file || f.refused) continue; try { const r = await call("qcPhoto", key, arg.id, f.name, "data:application/pdf;base64," + f.b64); f.file = r.file; } catch (e) { if (e.server || (f.tries = (f.tries || 0) + 1) >= 3) f.refused = e.message || "refused"; } await saveDocs(); }
     const slim = JSON.parse(JSON.stringify(arg)); eachPhoto(slim, p => { delete p.data; });
+    slim.docs = D ? D.files.filter(f => f.file).map(f => ({ kind: f.kind, name: f.name, file: f.file })) : [];
     await call("qcSubmit", key, slim); return { ok: true, photos: n };
   }
 }
@@ -282,6 +286,32 @@ const ST = { view: "tablet", screen: "jobs", job: null, load: 1, drafts: {}, out
 let saveT = null;
 function persist() { clearTimeout(saveT); saveT = setTimeout(() => Store.set("tablet", { drafts: ST.drafts, outbox: ST.outbox, sentLog: ST.sentLog.slice(-50), jobs: ST.jobs.filter(j => !j.other).length ? ST.jobs : ST.jobs, manual: ST.manual, recent: ST.recent, listsT: ST.listsT }), 250); }
 const job = () => ST.jobs.find(j => j.name === ST.job);
+/* ---------- papers made at Send: QC report PDF + checked-off Shipping Check List PDF (qcdocs.js) ----------
+   Kept on this tablet (last 8 reports) so they can be printed again, saved to the tablet's Download folder in the app,
+   and sent with the report so the office PC files both into the job folder. */
+ST.docs = []; ST.sent = null;
+const saveDocs = () => Store.set("docs", ST.docs.slice(-8));
+const toB64 = by => { let o = ""; for (let i = 0; i < by.length; i += 0x8000) o += String.fromCharCode.apply(null, by.subarray(i, i + 0x8000)); return btoa(o); };
+const fromB64 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+const nativeQC = () => { const C = window.Capacitor; return C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.PwcPrint || null; };
+async function makeDocs(j, rep) {
+  if (!window.PWCQCDocs) return null;
+  const S = statusFrom((ST.reps[j.name] || []).concat(ST.outbox.filter(r => r.job === j.name), [rep]));
+  const m = await PWCQCDocs.make({ job: j, rep, S });
+  const D = { id: rep.id, job: j.name, by: rep.by, t: rep.t, files: [{ kind: "qc", name: m.qc.name, b64: toB64(m.qc.bytes) }].concat(m.list ? [{ kind: "list", name: m.list.name, b64: toB64(m.list.bytes) }] : []), saved: "" };
+  ST.docs = ST.docs.filter(x => x.id !== D.id).concat([D]).slice(-8); await saveDocs(); return D;
+}
+/* the app: into Download/PWC QC/<job> on the tablet. Browser / iPhone: nothing automatic (the buttons on the Sent screen save or share). */
+async function saveDocsToTablet(D) { const P = nativeQC(); if (!P || !P.savePdf) return false;
+  try { let where = ""; for (const f of D.files) { const r = await P.savePdf({ b64: f.b64, name: f.name, folder: PWCQCDocs.safe(D.job) }); where = r && r.folder || where; } D.saved = where || "Download/PWC QC"; await saveDocs(); return true; } catch (e) { D.saveErr = e.message || String(e); return false; } }
+async function printDoc(f) {
+  const P = nativeQC();
+  if (P) { try { await P.printPdf({ b64: f.b64, name: f.name.replace(/\.pdf$/i, "") }); } catch (e) { toast("Couldn't open the print screen: " + (e.message || e), 5000); } return; }
+  const blob = new Blob([fromB64(f.b64)], { type: "application/pdf" });
+  try { const file = new File([blob], f.name, { type: "application/pdf" }); if (/iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: f.name }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+  const u = URL.createObjectURL(blob), w = window.open(u, "_blank"); if (!w) downloadDoc(f); else toast("The PDF is open. Use Print in the browser.", 4000); setTimeout(() => URL.revokeObjectURL(u), 120000);
+}
+function downloadDoc(f) { const u = URL.createObjectURL(new Blob([fromB64(f.b64)], { type: "application/pdf" })), a = document.createElement("a"); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 const draft = () => ST.drafts[ST.job] || (ST.drafts[ST.job] = { id: "r_" + uid(), job: ST.job, items: [], hw: null, pallets: [], loadQ: [], started: Date.now() });
 const palUsed = p => !!(p.keys.length || p.photos.length || p.label != null || p.loaded || p.toLoad);
 const hasDraft = name => { const d = ST.drafts[name]; return !!d && !!(d.items.length || d.hw || d.pallets.some(palUsed)); };
@@ -392,7 +422,7 @@ async function keepAwake() { try { if (navigator.wakeLock && !wake) { wake = awa
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && ST.job) keepAwake(); });
 
 /* ================= SCREENS ================= */
-const TITLES = { jobs: "", job: () => job() ? job().name : "", pallet: () => ST.pallet ? `Pallet ${ST.pallet}` : "", palpick: () => `${ST.pallet} · pick what's on it`, item: () => ST.form ? `${ST.form.pallet ? ST.form.pallet + " · " : ""}${ST.form.num}` : "", pick: "Single check", hw: "Hardware check", sign: "Sign off & send", loadpal: () => `Load ${ST.pallet}` };
+const TITLES = { jobs: "", job: () => job() ? job().name : "", pallet: () => ST.pallet ? `Pallet ${ST.pallet}` : "", palpick: () => `${ST.pallet} · pick what's on it`, item: () => ST.form ? `${ST.form.pallet ? ST.form.pallet + " · " : ""}${ST.form.num}` : "", pick: "Single check", hw: "Hardware check", sign: "Sign off & send", sent: "Print and save", loadpal: () => `Load ${ST.pallet}` };
 function render() {
   PHS = {};
   $("tabTablet").classList.toggle("on", ST.view === "tablet"); $("tabOffice").classList.toggle("on", ST.view === "office");
@@ -401,7 +431,7 @@ function render() {
   $("hdrBack").hidden = !inTab; const tt = TITLES[ST.screen]; $("hdrTitle").textContent = ST.view === "tablet" ? (typeof tt === "function" ? tt() : tt || "") : "";
   const app = $("app");
   if (ST.view === "office") return renderOffice(app);
-  ({ key: scrKey, jobs: scrJobs, job: scrJob, pallet: scrPallet, palpick: scrPalPick, item: scrItem, pick: scrPick, hw: scrHw, sign: scrSign, loadpal: scrLoadPal }[ST.screen] || scrJobs)(app);
+  ({ key: scrKey, jobs: scrJobs, job: scrJob, pallet: scrPallet, palpick: scrPalPick, item: scrItem, pick: scrPick, hw: scrHw, sign: scrSign, sent: scrSent, loadpal: scrLoadPal }[ST.screen] || scrJobs)(app);
   window.scrollTo(0, 0);
 }
 function outboxBanner() {
@@ -435,8 +465,10 @@ function scrJobs(app) {
       return `<button class="li" data-job="${esc(j.name)}"><span class="t"><b>${esc(j.name)}</b><span>${S.reports && (ST.reps[j.name] || []).length ? `Last QC ${fmtT(S.lastT)} ${esc(S.lastBy)} · ${done} of ${all.length} done` : j.hasList ? "No QC yet" : "Other job / no list"}${hasDraft(j.name) ? " · <b class='warn'>report started</b>" : ""}</span></span>
         ${j.hasList ? `<span class="pill ok">Packing list ✔</span>` : `<span class="pill warn">⚠ No packing list</span>`}</button>`; }).join("") || `<div class="li mute">No job matches "${esc(ST.search)}".</div>`}</div>
     <button class="btn" style="margin-top:12px" id="otherJob">+ Other job (not on the list)</button>
+    ${ST.docs.length ? `<h2 style="margin-top:20px">Print again</h2><div class="sub">The last reports sent from this tablet.</div><div class="list" style="margin-top:8px">${ST.docs.slice().reverse().map(D => `<button class="li" data-doc="${esc(D.id)}"><span class="mark">🖨</span><span class="t"><b>${esc(D.job)}</b><span>${esc(D.by)} · ${fmtT(D.t)} · ${D.files.length === 2 ? "QC report + Shipping Check List" : "QC report"}</span></span></button>`).join("")}</div>` : ""}
     ${MODE === "app" ? `<div class="sub" style="margin-top:18px">PWC QC app ${esc((window.PWC_QC_BUILD || {}).version || "")} · <a href="#" id="chgLink">change QC link / key word</a> · <a href="#" id="chkUp">check for update</a></div>` : ""}`;
   app.querySelectorAll("[data-job]").forEach(b => b.onclick = () => openJob(b.dataset.job));
+  app.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => { ST.sent = b.dataset.doc; go("sent"); });
   if ($("chgLink")) $("chgLink").onclick = e => { e.preventDefault(); go("key"); };
   if ($("chkUp")) $("chkUp").onclick = e => { e.preventDefault(); toast("Checking…"); checkAppUpdate(); };
   $("jobQ").oninput = e => { ST.search = e.target.value; const pos = e.target.selectionStart; scrJobs(app); const n = $("jobQ"); n.focus(); n.setSelectionRange(pos, pos); };
@@ -667,6 +699,27 @@ function scrLoadPal(app) {
   wireCommon(app);
 }
 
+/* 8. After Send: print the checked-off Shipping Check List / QC report (the tablet's print screen finds the WiFi printers), save or share the PDFs */
+function scrSent(app) {
+  const D = ST.docs.find(x => x.id === ST.sent); if (!D) { ST.screen = "jobs"; return scrJobs(app); }
+  const waiting = ST.outbox.some(r => r.id === D.id), list = D.files.find(f => f.kind === "list"), qc = D.files.find(f => f.kind === "qc"), nat = !!nativeQC(), up = D.files.filter(f => f.file).length;
+  app.innerHTML = `${outboxBanner()}<h1>${waiting ? "Report saved - waiting to send" : "Report sent"}</h1>
+    <div class="card"><b>${esc(D.job)}</b><div class="sub" style="margin-top:4px">QC by ${esc(D.by)} · ${fmtT(D.t)}</div>
+      <div class="sub" style="margin-top:6px">${D.files.length === 2 ? "Two PDFs were made: the QC report and the checked-off Shipping Check List." : "The QC report PDF was made. This job has no Shipping Check List from the office."}</div>
+      ${D.saved ? `<div class="ok" style="margin-top:6px">✔ Saved on this tablet: ${esc(D.saved)}</div>` : ""}
+      <div class="${waiting ? "warn" : up ? "ok" : "sub"}" style="margin-top:6px">${waiting ? "They go to the office with the report when Wi-Fi is back." : up ? `✔ ${up === D.files.length ? (up === 2 ? "Both PDFs" : "The PDF") : up + " of " + D.files.length + " PDFs"} went to the office with the report.` : "The report went to the office. The office PC makes the QC PDF when it files the report."}</div></div>
+    ${list ? `<button class="btn primary big" id="prList">🖨 Print checked-off Shipping Check List</button>` : ""}
+    <button class="btn ${list ? "" : "primary"} big" id="prQc" style="margin-top:10px">🖨 Print QC report</button>
+    <div class="sub" style="margin-top:6px">${nat ? "Print opens the tablet's print screen. It looks for printers on the Wi-Fi by itself: tap the printer name at the top, then <b>All printers</b> to see every printer it found." : "Print opens the PDF so you can print it from this device."} <a href="#" id="prHelp">Printer not listed?</a></div>
+    <div class="row" style="margin-top:14px">${D.files.map((f, i) => `<button class="btn" data-dl="${i}">${nat ? "Save again" : "Save"}: ${f.kind === "list" ? "Check List PDF" : "QC report PDF"}</button>`).join("")}</div>
+    <button class="btn big" id="sentDone" style="margin-top:16px">Done</button>`;
+  if (list) $("prList").onclick = () => printDoc(list); $("prQc").onclick = () => printDoc(qc);
+  app.querySelectorAll("[data-dl]").forEach(b => b.onclick = async () => { const f = D.files[+b.dataset.dl]; if (nat) { const ok = await saveDocsToTablet(D); toast(ok ? "Saved: " + D.saved : "Couldn't save on this tablet: " + (D.saveErr || ""), 4000); render(); } else downloadDoc(f); });
+  $("prHelp").onclick = e => { e.preventDefault(); sheet(`<h2 style="margin-top:0">Printer not listed?</h2><ol style="padding-left:20px;line-height:1.6;margin:0"><li>The tablet and the printer must be on the <b>same Wi-Fi</b>.</li><li>On the print screen tap the printer name at the top, then <b>All printers</b>. The tablet searches the Wi-Fi and lists what it finds.</li><li>Still empty? Tap <b>Add printer</b> and turn on <b>Default Print Service</b> (Samsung, Android) or <b>Mopria Print Service</b>. Fire tablets: Settings, Connected Devices or Printing.</li><li>Some printers need the maker's own print app (HP, Brother, Canon, Epson) from the app store.</li></ol><div class="row" style="margin-top:14px"><button class="btn primary" data-close>OK</button></div>`); };
+  $("sentDone").onclick = () => { ST.sent = null; go("jobs", true); };
+  wireCommon(app);
+}
+
 /* 7. Sign off & send */
 function scrSign(app) {
   const j = job(), d = draft(), S0 = statusFrom(ST.reps[j.name] || []), S = liveStatus(j), multi = (j.loads || 1) > 1;
@@ -720,9 +773,12 @@ function scrSign(app) {
     if (!by) return toast("Type your initials.");
     ST.recent = [by].concat(ST.recent.filter(x => x !== by)).slice(0, 6);
     for (const p of truckP) if (p.truck === "photo" || p.truck === "skip") { p.loaded = true; p.loadKeys = (S.pallets[p.pallet] || { keys: [] }).keys.filter(k => S.items[k] && S.items[k].last && S.items[k].last.pass); }
-    const rep = Object.assign({}, d, { by, t: Date.now(), app: "PWC QC 0.3", pallets: d.pallets.filter(palUsed) });
+    const rep = Object.assign({}, d, { by, t: Date.now(), app: "PWC QC 0.4", pallets: d.pallets.filter(palUsed) });
+    $("send").disabled = true; $("send").textContent = "Making the PDFs…";
+    let D = null; try { D = await makeDocs(j, rep); } catch (e) { D = null; }
     ST.outbox.push(rep); delete ST.drafts[j.name]; persist();
-    ST.job = null; ST.screen = "jobs"; render();
+    ST.job = null; ST.sent = D ? D.id : null; ST.screen = D ? "sent" : "jobs"; render();
+    if (D) saveDocsToTablet(D).then(ok => { if (ok && ST.screen === "sent") render(); });
     await flushOutbox(true);
   };
   wireCommon(app);
@@ -820,6 +876,7 @@ $("hdrBack").onclick = back;
 (async () => {
   await Store.open();
   try { const t = await Store.get("tablet"); if (t) Object.assign(ST, { drafts: t.drafts || {}, outbox: t.outbox || [], sentLog: t.sentLog || [], jobs: t.jobs || [], manual: t.manual || {}, recent: t.recent || [], listsT: t.listsT || 0 }); } catch (e) {}
+  try { ST.docs = (await Store.get("docs")) || []; } catch (e) {}
   $("modeTag").textContent = MODE === "demo" ? "test mode" : "";
   if (MODE !== "demo") { $("viewTabs").hidden = true; ST.key = (await Store.get("key")) || ""; ST.url = (await Store.get("url")) || ""; if (!ST.key || (MODE === "app" && !ST.url)) { ST.screen = "key"; render(); return; } }
   if (MODE === "app") setTimeout(checkAppUpdate, 4000);
