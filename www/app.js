@@ -871,7 +871,8 @@
       tile(ICON.qc, 'var(--grn)', 'QC check', 'Cabinets, parts, photos', 'data-qc') +
       tile(ICON.truck, 'var(--wood)', 'Load truck', 'Pallets and truck photos', 'data-qc') +
       tile(ICON.draft, '#9b7bd4', 'Drafting board', canDraft() ? 'Shop drawings, due dates' : 'Drafter PIN', 'data-go="draft"') +
-      '</div>' + (API ? '<a class="btn" href="' + esc(API) + '" target="_blank" rel="noopener">' + ICON.web + ' Open full schedule on the web</a>' : '');
+      '</div>' + (API ? '<a class="btn" href="' + esc(API) + '" target="_blank" rel="noopener">' + ICON.web + ' Open full schedule on the web</a>' : '') +
+      '<div class="card verc"><span><b>PWC Shop ' + esc(APP_VER) + '</b><br><small>New versions come by Wi-Fi.</small></span><button type="button" class="btn" id="bChk"' + (S.chk ? ' disabled>Checking…' : '>Check for update') + '</button></div>';
   }
 
   /* ---------- sheet ---------- */
@@ -940,6 +941,7 @@
     else if (b.id === 'bSetup') setupSheet();
     else if (b.id === 'bDl') setTab('deliv');
     else if (b.id === 'bUpd') doUpdate();
+    else if (b.id === 'bChk') checkNow();
   });
   function setTab(t) {
     var was = rangeFor().join('|'); S.tab = t; location.hash = t;
@@ -984,6 +986,32 @@
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
       if (v && v.version && newer(v.version, APP_VER)) { S.upd = v.version; draw(); }
     }).catch(function () { /* offline: try later */ });
+  }
+  /* the Check for update button: always gives an answer */
+  function checkNow() {
+    if (!navigator.onLine) { toast('No Wi-Fi. Connect and try again.'); return; }
+    if (S.chk) return; S.chk = true; draw();
+    var end = function (msg, v, url) {
+      S.chk = false; if (v) { S.upd = v; S.updUrl = url || ''; } draw();
+      if (!v) { toast(msg); return; }
+      if (!$('#sheet').hidden) return;
+      openSheet('<div class="grab"></div><h2>New version ready</h2><div class="sub">Version ' + esc(v) + (url ? '. Tap Download, open the file, then tap Install.' : ' is here. Nothing to install.') + '</div><button type="button" class="btn pri" id="bNow">' + (url ? 'Download' : 'Open it now') + '</button><button type="button" class="btn" id="bX">Later</button>');
+      $('#bNow').onclick = function () { closeSheet(); doUpdate(); }; $('#bX').onclick = closeSheet;
+    };
+    var newest = 'You have the newest version (' + APP_VER + ').', no = 'Could not check. Look at the Wi-Fi and try again.';
+    var store = function () {
+      if (!BUILD.repo) { end(newest); return; }
+      fetch('https://api.github.com/repos/' + BUILD.repo + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (rel) {
+        var v = String(rel.tag_name || '').replace(/^v/, ''), apk = (rel.assets || []).filter(function (a) { return /\.apk$/i.test(a.name); })[0];
+        if (apk && newer(v, APP_VER)) end('', v, apk.browser_download_url); else end(newest);
+      }).catch(function () { end(no); });
+    };
+    /* an empty answer in no time = the app is already checking: ask again in a moment */
+    var ask = function (left) { var t = Date.now(); UPD.check().then(function (r) { r = r || {};
+      if (r.install) store(); else if (r.ready) end('', r.ready); else if (r.error) end(no);
+      else if (left && Date.now() - t < 60) setTimeout(function () { ask(left - 1); }, 1500); else end(newest); }).catch(function () { end(no); }); };
+    if (UPD) ask(4); else if (IN_APK) store();
+    else fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (v) { if (v.version && newer(v.version, APP_VER)) end('', v.version); else end(newest); }).catch(function () { end(no); });
   }
   function doUpdate() {
     if (!S.updUrl && UPD) { UPD.apply().catch(function () { S.upd = ''; draw(); }); return; }

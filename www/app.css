@@ -134,6 +134,7 @@ select.btn{appearance:none;-webkit-appearance:none;text-align:center}
 #toast.show{display:flex}
 #toast button{border:0;background:#14110e;color:var(--amb);font-weight:800;border-radius:10px;min-height:40px;padding:0 12px}
 .skel{height:80px;border-radius:var(--r);background:var(--card);opacity:.6}
+.verc{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:14px;margin-top:12px}.verc .btn{width:auto;margin:0;flex:none}
 .upd{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:var(--r);background:#193c57;color:#cfe6ff;font-size:13.5px}
 @media (prefers-reduced-motion:no-preference){.chk,.btn{transition:transform .08s}.chk:active,.btn:active{transform:scale(.96)}}
 .btn svg,.banner svg,.tile .ic svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
