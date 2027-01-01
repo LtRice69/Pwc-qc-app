@@ -600,11 +600,11 @@ function scrJobs(app) {
     ${ST.hidden ? `<div class="sub" style="margin-top:8px">${plural(ST.hidden, "other folder")} on A: not shown, because there is no packing list, delivery date or PWC app job in it. <button class="btn small ghost" id="allJobs">Show all folders</button></div>` : ""}
     <button class="btn" style="margin-top:12px" id="otherJob">+ Other job (not on the list)</button>
     ${ST.docs.length ? `<h2 style="margin-top:20px">Print again</h2><div class="sub">The last reports sent from this tablet.</div><div class="list" style="margin-top:8px">${ST.docs.slice().reverse().map(D => `<button class="li" data-doc="${esc(D.id)}"><span class="mark">🖨</span><span class="t"><b>${esc(D.job)}</b><span>${esc(D.by)} · ${fmtT(D.t)} · ${D.files.length === 2 ? "QC report + Shipping Check List" : "QC report"}</span></span></button>`).join("")}</div>` : ""}
-    ${MODE === "app" ? `<div class="sub" style="margin-top:18px">PWC QC app ${esc((window.PWC_QC_BUILD || {}).version || "")} · <a href="#" id="chgLink">enter the PIN again</a> · <a href="#" id="chkUp">check for update</a> · <a href="qc.html?practice=1">practice</a></div>` : ""}`;
+    ${MODE === "app" ? `<div class="row" style="margin-top:18px;align-items:center"><span class="sub">PWC QC app ${esc((window.PWC_QC_BUILD || {}).version || "")}</span><button class="btn small" id="chkUp">Check for update</button></div><div class="sub" style="margin-top:8px"><a href="#" id="chgLink">enter the PIN again</a> · <a href="qc.html?practice=1">practice</a></div>` : ""}`;
   app.querySelectorAll("[data-job]").forEach(b => b.onclick = () => openJob(b.dataset.job));
   app.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => { ST.sent = b.dataset.doc; go("sent"); });
   if ($("chgLink")) $("chgLink").onclick = e => { e.preventDefault(); go("key"); };
-  if ($("chkUp")) $("chkUp").onclick = e => { e.preventDefault(); toast("Checking…"); checkAppUpdate(true); };
+  if ($("chkUp")) $("chkUp").onclick = async () => { const b = $("chkUp"); b.disabled = true; b.textContent = "Checking…"; await checkAppUpdate(true); if ($("chkUp")) { $("chkUp").disabled = false; $("chkUp").textContent = "Check for update"; } };
   $("jobQ").oninput = e => { ST.search = e.target.value; const pos = e.target.selectionStart; scrJobs(app); const n = $("jobQ"); n.focus(); n.setSelectionRange(pos, pos); };
   $("refresh").onclick = async () => { if (await loadLists()) toast("Lists updated."); };
   if ($("allJobs")) $("allJobs").onclick = () => { ST.allJobs = true; loadLists(); };
@@ -981,21 +981,22 @@ function scrSign(app) {
 async function checkAppUpdate(tapped) {
   const B = window.PWC_QC_BUILD || {}; if (!B.repo || !navigator.onLine) { if (tapped) toast("No Wi-Fi. Try again later."); return; }
   const U = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PwcUpdate;
-  if (U) { let r = {}; try { r = await U.check() || {}; } catch (e) {}
+  if (U) { let r = {}; for (let i = 0; i < 5; i++) { const t = Date.now(); try { r = await U.check() || {}; } catch (e) { r = { error: 1 }; }
+      if (!tapped || r.install || r.ready || r.error || Date.now() - t > 60) break; if (i < 4) await new Promise(x => setTimeout(x, 1500)); }   /* an empty answer in no time = already checking */
     if (!r.install) { if (!tapped) return;   /* new screens open by themselves the next time the app starts */
-      if (!r.ready) { toast(r.error ? "Could not check. Try again later." : "You have the newest version."); return; }
+      if (!r.ready) { toast(r.error ? "Could not check. Look at the Wi-Fi and try again." : `You have the newest version (${B.version}).`); return; }
       sheet(`<h2 style="margin-top:0">New version ready</h2><p class="sub">Version ${esc(r.ready)} is on this tablet. Nothing to install. Reports waiting to send are kept.</p>
         <div class="row"><button class="btn primary" id="upNow">Open it now</button><button class="btn" data-close>Later</button></div>`, sh => { $("upNow").onclick = () => { U.apply().catch(() => {}); sh.remove(); }; });
       return; } }
-  try { const r = await fetch(`https://api.github.com/repos/${B.repo}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } }); if (!r.ok) return; const rel = await r.json();
+  try { const r = await fetch(`https://api.github.com/repos/${B.repo}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } }); if (!r.ok) throw 0; const rel = await r.json();
     const v = String(rel.tag_name || "").replace(/^v/, ""), num = x => String(x).split(".").map(n => +n || 0), a = num(v), b = num(B.version || "0");
     let newer = false; for (let i = 0; i < Math.max(a.length, b.length); i++) { if ((a[i] || 0) !== (b[i] || 0)) { newer = (a[i] || 0) > (b[i] || 0); break; } }
-    const apk = (rel.assets || []).find(x => /\.apk$/i.test(x.name)); if (!newer || !apk) return;
+    const apk = (rel.assets || []).find(x => /\.apk$/i.test(x.name)); if (!newer || !apk) { if (tapped) toast(`You have the newest version (${B.version}).`); return; }
     sheet(`<h2 style="margin-top:0">Update available</h2><p class="sub">PWC QC ${esc(v)} is ready (this tablet has ${esc(B.version)}). Reports waiting to send are kept.</p>
       <ol class="sub" style="padding-left:18px"><li>Tap <b>Download update</b>.</li><li>Open the downloaded file and tap <b>Install</b> (allow "install unknown apps" the first time).</li></ol>
       <div class="row"><button class="btn primary" id="upGo">Download update</button><button class="btn" data-close>Later</button></div>`, sh => {
       $("upGo").onclick = async () => { const url = apk.browser_download_url; try { const L = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AppLauncher; if (L) await L.openUrl({ url }); else window.open(url, "_blank"); } catch (e) { window.open(url, "_blank"); } sh.remove(); }; });
-  } catch (e) {}
+  } catch (e) { if (tapped) toast("Could not check. Look at the Wi-Fi and try again."); }
 }
 /* ---------- sending ---------- */
 let flushing = false;

@@ -36,6 +36,13 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('PAS
   await p.click('#bUpd'); ok(/x\.apk/.test(await calls(p)) && !await applied(p), 'and Update opens the download'); await p.context().close();
   p = await open({}, 'index.html', '1.0.14'); await show(p); ok(!await p.$('.upd'), 'up to date: nothing shown'); await p.context().close();
 
+  const tap = async p => { await p.click('[data-tab="pwc"]'); await p.click('#bChk'); }, says = (p, re) => p.waitForFunction(x => new RegExp(x).test(document.querySelector('#toast').textContent), re, { timeout: 12000 }).then(() => true, () => false);
+  p = await open({}, 'index.html', '1.0.13'); await p.click('[data-tab="pwc"]'); fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true }); await p.screenshot({ path: path.join(__dirname, 'out', 'update-button.png') });
+  await p.evaluate(() => { Capacitor.Plugins.PwcUpdate.check = () => new Promise(r => setTimeout(() => r({}), 200)); }); await p.click('#bChk'); ok(await p.isDisabled('#bChk') && /Checking/.test(await p.innerText('#bChk')), 'Check for update: shows that it is checking'); ok(await says(p, 'newest version \\(1.0.13') && await p.isEnabled('#bChk'), 'Check for update: says when this is the newest');
+  await p.evaluate(() => { let n = 0; Capacitor.Plugins.PwcUpdate.check = async () => ++n < 3 ? {} : { ready: '1.0.14' }; }); await p.click('#bChk'); await p.waitForSelector('#bNow', { timeout: 12000 }); ok(/1\.0\.14 is here\. Nothing to install/.test(await p.innerText('#sheet')), 'Check for update: waits when the app is already checking, then offers the new one'); await p.waitForTimeout(4500); await p.screenshot({ path: path.join(__dirname, 'out', 'update-ready.png') });
+  await p.click('#bNow'); ok(await applied(p), 'Check for update: Open it now opens it'); await p.context().close();
+  p = await open({ error: 'x' }, 'index.html', '1.0.13'); await tap(p); ok(await says(p, 'Could not check'), 'Check for update: says when it could not check'); await p.context().close();
+  p = await open({ install: true }, 'index.html', '1.0.14'); await tap(p); await p.waitForSelector('#bNow'); ok(/Install/.test(await p.innerText('#sheet')), 'Check for update: says when an install is needed'); await p.context().close();
   p = await open({ ready: '1.0.14' }, 'qc.html?practice=1', '1.0.13'); await p.evaluate(() => checkAppUpdate()); ok(!await p.$('#upNow'), 'QC form: never in the way by itself');
   await p.evaluate(() => checkAppUpdate(true)); await p.waitForSelector('#upNow'); ok(/Nothing to install/.test(await p.innerText('body')), 'QC form: "check for update" offers it, nothing to install');
   await p.click('#upNow'); ok(await applied(p), 'QC form: Open it now opens the new screens'); await p.context().close();
