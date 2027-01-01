@@ -897,7 +897,7 @@ $("hdrBack").onclick = back;
   try { const t = await Store.get("tablet"); if (t) Object.assign(ST, { drafts: t.drafts || {}, outbox: t.outbox || [], sentLog: t.sentLog || [], jobs: t.jobs || [], manual: t.manual || {}, recent: t.recent || [], listsT: t.listsT || 0 }); } catch (e) {}
   try { ST.docs = (await Store.get("docs")) || []; } catch (e) {}
   $("modeTag").textContent = MODE === "demo" ? "test mode" : "";
-  if (MODE !== "demo") { $("viewTabs").hidden = true; ST.key = (await Store.get("key")) || ""; ST.url = (await Store.get("url")) || ""; if (!ST.key || (MODE === "app" && !ST.url)) { ST.screen = "key"; render(); return; } }
+  if (MODE !== "demo") { $("viewTabs").hidden = true; ST.key = (await Store.get("key")) || ""; ST.url = (await Store.get("url")) || ""; if (MODE === "app") { try { const su = JSON.parse(localStorage.getItem("pwc_qc_setup") || "null"); /* links from the setup code or setup QR; a newer setup replaces the old links once */ if (su && su.url && su.key && ((!ST.key || !ST.url) || (su.t && String(su.t) !== localStorage.getItem("pwc_qc_setup_used")))) { ST.url = su.url; ST.key = su.key; await Store.set("url", su.url); await Store.set("key", su.key); localStorage.setItem("pwc_qc_setup_used", String(su.t || "")); } } catch (e) {} } if (!ST.key || (MODE === "app" && !ST.url)) { ST.screen = "key"; render(); return; } }
   if (MODE === "app") setTimeout(checkAppUpdate, 4000);
   try { history.replaceState({ qc: 0 }, ""); } catch (e) {}
   await loadLists(); render(); if (ST.outbox.length) flushOutbox();

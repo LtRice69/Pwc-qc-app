@@ -33,4 +33,6 @@ Tablets show **Update available** next time the app opens > Download update > In
 
 Signing key: the build signs with the key in the Actions secrets `PWC_KEYSTORE_B64`, `PWC_KS_PASS` and `PWC_KEY_PASS` (alias `pwcqc`) when all three exist. Until then it falls back to the old key in `keystore/`, which is public and should be retired. The first build with the new key does not install over the old app: each tablet uninstalls and reinstalls once. Keep a private copy of the new key file and passwords.
 
+One setup code (1.0.10): with the Actions secrets `PWC_SETUP_CODE` (8+ characters), `PWC_SCHED_URL`, `PWC_QC_URL` and `PWC_QC_KEY` set, the build locks the links inside `www/setup.js` (AES-256-GCM, PBKDF2 600,000 rounds, `scripts/make-setup.js`). A new device then only asks for the setup code. Without the secrets the app asks for the links as before. Setup QR (1.0.10): a set up device shows a QR with the links after the Lead PIN (person button > Show setup QR); a new device reads it from a camera picture (Scan the setup QR). Libraries: `www/jsqr.js` (jsQR 1.4.0, Apache-2.0), `www/qrgen.js` (qrcode-generator 1.4.4, MIT).
+
 Security (1.0.8): Lead / Drafter PIN is kept only while the app is open and locks after 15 minutes without a touch; pages carry a Content-Security-Policy; Android backup of app data is off.

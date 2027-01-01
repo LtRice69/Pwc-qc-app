@@ -20,6 +20,13 @@ jobs:
           echo "VER=1.0.${{ github.run_number }}" >> $GITHUB_ENV
           echo "window.PWC_QC_BUILD = { version: \"1.0.${{ github.run_number }}\", repo: \"${{ github.repository }}\" };" > www/build.js
           echo "{ \"version\": \"1.0.${{ github.run_number }}\" }" > www/version.json
+      - name: Lock the links with the setup code
+        env:
+          PWC_SETUP_CODE: ${{ secrets.PWC_SETUP_CODE }}
+          PWC_SCHED_URL: ${{ secrets.PWC_SCHED_URL }}
+          PWC_QC_URL: ${{ secrets.PWC_QC_URL }}
+          PWC_QC_KEY: ${{ secrets.PWC_QC_KEY }}
+        run: node scripts/make-setup.js
       - name: Make the Android project
         run: |
           npm install

@@ -257,20 +257,127 @@
     openSheet('<div class="grab"></div><h2>Who are you?</h2><div class="ppl">' + (ws.length ? ws.map(function (w) {
       return '<button type="button" class="btn' + (w === S.me ? ' on' : '') + '" data-w="' + esc(w) + '">' + esc(w) + '</button>';
     }).join('') : '<div class="empty">Loading people…</div>') + '</div>' +
-      '<button type="button" class="btn" id="bLink">Change schedule link</button><button type="button" class="btn" id="bLock">' + (isLead() ? 'Lock (back to view only)' : 'Lead sign in (PIN)') + '</button><button type="button" class="btn" id="bX">Close</button><div class="hint">PWC Shop ' + APP_VER + '</div>');
+      '<button type="button" class="btn" id="bLink">Change schedule link</button><button type="button" class="btn" id="bQr">Show setup QR (Lead)</button><button type="button" class="btn" id="bLock">' + (isLead() ? 'Lock (back to view only)' : 'Lead sign in (PIN)') + '</button><button type="button" class="btn" id="bX">Close</button><div class="hint">PWC Shop ' + APP_VER + '</div>');
     $$('[data-w]', $('#sheet')).forEach(function (b) { b.onclick = function () { S.me = b.getAttribute('data-w'); localStorage.setItem('pwc_me', S.me); closeSheet(); draw(); }; });
     $('#bX').onclick = closeSheet;
-    $('#bLink').onclick = function () { closeSheet(); setupSheet(); };
+    $('#bLink').onclick = function () { closeSheet(); setupSheet(true); };
+    $('#bQr').onclick = function () { closeSheet(); needLead(qrSheet); };
     $('#bLock').onclick = function () {
       if (isLead()) { S.pin = ''; S.role = 'View'; pinSet(''); closeSheet(); draw(); toast('Locked. View only.'); }
       else { closeSheet(); pinSheet(function () { toast('Lead edits on.'); }); }
     };
   }
-  function setupSheet() {
+  /* 1.0.10: one setup code. The build locks the links inside setup.js (AES-GCM, key from the code); typing the code once unlocks them on this device. */
+  function b64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+  function unlockSetup(code) {
+    var P = window.PWC_SETUP, C = window.crypto && window.crypto.subtle;
+    if (!P || !C) return Promise.reject(new Error('none'));
+    return C.importKey('raw', new TextEncoder().encode(String(code).trim().normalize('NFKC')), 'PBKDF2', false, ['deriveKey'])
+      .then(function (k) { return C.deriveKey({ name: 'PBKDF2', salt: b64(P.salt), iterations: P.iter, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['decrypt']); })
+      .then(function (k) { return C.decrypt({ name: 'AES-GCM', iv: b64(P.iv) }, k, b64(P.ct)); })
+      .then(function (buf) { return JSON.parse(new TextDecoder().decode(buf)); });
+  }
+  /* Fill this device from a setup (typed code or scanned QR): check the schedule answers, then keep the links. */
+  function applySetup(cfg, say, btn) {
+    var was = API;
+    if (!cfg || !/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.api || '') || (cfg.qcUrl && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.qcUrl))) { say('That is not a PWC setup.'); if (btn) btn.disabled = false; return; }
+    API = cfg.api; say('Connecting…');
+    post('getBootstrap', [false], '').then(function (bt) {
+      localStorage.setItem('pwc_api', cfg.api);
+      if (cfg.qcUrl && cfg.qcKey) localStorage.setItem('pwc_qc_setup', JSON.stringify({ url: cfg.qcUrl, key: cfg.qcKey, t: Date.now() }));
+      S.boot = bt; if (!S.pin) S.role = 'View'; S.online = true; closeSheet(); toast('This device is set up.');
+      refresh().then(function () { if (!S.me) pickPerson(); });
+    }, function (e) { API = was; if (btn) btn.disabled = false; say(e.refused ? e.message : 'The setup is right, but the schedule did not answer. Check the Wi-Fi and try again.'); });
+  }
+  function loadLib(src, name) {
+    if (window[name]) return Promise.resolve();
+    return new Promise(function (res, rej) { var sc = document.createElement('script'); sc.src = src; sc.onload = function () { res(); }; sc.onerror = function () { rej(new Error('lib')); }; document.head.appendChild(sc); });
+  }
+  var QR_TAG = 'PWCSETUP1:';
+  function qrText(cfg) { return QR_TAG + btoa(unescape(encodeURIComponent(JSON.stringify(cfg)))); }
+  function qrParse(t) { if (String(t).indexOf(QR_TAG) !== 0) return null; try { return JSON.parse(decodeURIComponent(escape(atob(String(t).slice(QR_TAG.length))))); } catch (e) { return null; } }
+  /* Read a QR from a camera picture. Tries a few sizes, because a big photo of a small code reads better scaled down. */
+  function readQrFile(file) {
+    return loadLib('jsqr.js', 'jsQR').then(function () {
+      return new Promise(function (res, rej) {
+        var url = URL.createObjectURL(file), im = new Image();
+        im.onload = function () {
+          var out = null, sizes = [1000, 1600, 640];
+          for (var i = 0; i < sizes.length && !out; i++) {
+            var k = Math.min(1, sizes[i] / Math.max(im.width, im.height)), c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+            var g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+            var r = window.jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height); if (r && r.data) out = r.data;
+          }
+          URL.revokeObjectURL(url); res(out);
+        };
+        im.onerror = function () { URL.revokeObjectURL(url); rej(new Error('img')); };
+        im.src = url;
+      });
+    });
+  }
+  var SCAN_BTN = '<button type="button" class="btn" id="sScan">Scan the setup QR</button><input id="sCam" type="file" accept="image/*" capture="environment" hidden>';
+  function wireScan(say) {
+    $('#sScan').onclick = function () { $('#sCam').value = ''; $('#sCam').click(); };
+    $('#sCam').onchange = function () {
+      var f = this.files && this.files[0]; if (!f) return; say('Reading the picture…');
+      readQrFile(f).then(function (t) {
+        if (!t) return say('No QR code found in that picture. Fill the screen with the code and try again.');
+        var cfg = qrParse(t); if (!cfg) return say('That QR code is not a PWC setup code.');
+        applySetup(cfg, say);
+      }, function () { say('Could not read that picture. Try again.'); });
+    };
+  }
+  function codeSheet() {
+    openSheet('<div class="grab"></div><h2>Set up this device</h2><div class="sub">Type the setup code once, or scan the setup QR from a device that is already set up. Ask Martin.</div>' +
+      '<label class="k" for="sCode">SETUP CODE</label><input id="sCode" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      '<div class="err" id="se" role="alert"></div><button type="button" class="btn pri" id="sGo">Start</button>' + SCAN_BTN + '<button type="button" class="btn" id="sHand">Type the links by hand</button>');
+    var say = function (m) { $('#se').textContent = m; };
+    $('#sHand').onclick = function () { closeSheet(); setupSheet(true); };
+    wireScan(say);
+    var tries = 0;
+    $('#sGo').onclick = function () {
+      var code = $('#sCode').value; if (!code.trim()) return; $('#sGo').disabled = true; say('Checking…');
+      unlockSetup(code).then(function (cfg) { applySetup(cfg, say, $('#sGo')); },
+        function () { tries++; setTimeout(function () { $('#sGo').disabled = false; say('That setup code is not right.'); }, Math.min(8000, 800 * tries)); });
+    };
+  }
+  /* The QC link and key word this device holds: from a setup, else from the QC form's own store. */
+  function readQc() {
+    try { var su = JSON.parse(localStorage.getItem('pwc_qc_setup') || 'null'); if (su && su.url && su.key) return Promise.resolve(su); } catch (e) { /* ignore */ }
+    return new Promise(function (res) {
+      try {
+        var r = indexedDB.open('pwc_qc', 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+        r.onerror = function () { res(null); };
+        r.onsuccess = function () {
+          try { var st = r.result.transaction('kv').objectStore('kv'), a = st.get('url'), b = st.get('key');
+            b.onsuccess = function () { res(a.result && b.result ? { url: a.result, key: b.result } : null); }; b.onerror = function () { res(null); };
+          } catch (e) { res(null); }
+        };
+      } catch (e) { res(null); }
+    });
+  }
+  function qrSheet() {
+    openSheet('<div class="grab"></div><h2>Setup QR</h2><div class="sub" id="qSub">On the new device tap Scan the setup QR and take a picture of this code. It holds your links, so show it only to your own people.</div>' +
+      '<canvas id="qCan" width="10" height="10" style="display:block;margin:10px auto;max-width:100%;background:#fff"></canvas><div class="err" id="se" role="alert"></div><button type="button" class="btn" id="bX">Close</button>');
+    $('#bX').onclick = closeSheet;
+    Promise.all([readQc(), loadLib('qrgen.js', 'qrcode')]).then(function (r) {
+      if (!$('#qCan')) return;
+      var cfg = { api: API }; if (r[0]) { cfg.qcUrl = r[0].url; cfg.qcKey = r[0].key; } else $('#se').textContent = 'This device has no QC link yet, so the code sets up the schedule only.';
+      var q = window.qrcode(0, 'M'); q.addData(qrText(cfg)); q.make();
+      var n = q.getModuleCount(), px = Math.max(3, Math.floor(Math.min(window.innerWidth - 60, 420) / (n + 8))), c = $('#qCan'), g = c.getContext('2d');
+      c.width = c.height = (n + 8) * px; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+      for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + 4) * px, (y + 4) * px, px, px);
+    }, function () { if ($('#se')) $('#se').textContent = 'Could not draw the code.'; });
+  }
+  function setupSheet(byHand) {
+    if (!API && !byHand && window.PWC_SETUP && window.crypto && window.crypto.subtle) return codeSheet();
     openSheet('<div class="grab"></div><h2>Set up this phone</h2><div class="sub">Paste the Shop Schedule link once. Ask Martin for it.</div>' +
       '<label class="k" for="sUrl">SCHEDULE LINK</label><input id="sUrl" type="url" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(API) + '">' +
-      '<div class="err" id="se" role="alert"></div><button type="button" class="btn pri" id="sGo">Start</button>' + (API ? '<button type="button" class="btn" id="bX">Cancel</button>' : ''));
+      '<div class="err" id="se" role="alert"></div><button type="button" class="btn pri" id="sGo">Start</button>' + SCAN_BTN + (API ? '<button type="button" class="btn" id="bX">Cancel</button>' : ''));
     if ($('#bX')) $('#bX').onclick = closeSheet;
+    wireScan(function (m) { $('#se').textContent = m; });
     $('#sGo').onclick = function () {
       var u = $('#sUrl').value.trim(), was = API;
       if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)) { $('#se').textContent = 'Paste the whole link (starts with https://script.google.com and ends with /exec).'; return; }
