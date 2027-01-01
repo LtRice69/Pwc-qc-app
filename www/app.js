@@ -97,13 +97,19 @@
     return post(fn, args, S.pin).then(function (d) { setOnline(true); return d; })
       .catch(function (e) { if (e.refused) throw e; setOnline(false); queue(fn, args); return { queued: true }; });
   }
-  function queue(fn, args) { S.outbox.push({ fn: fn, args: args, pin: S.pin, t: Date.now() }); save('pwc_outbox', S.outbox); drawTop(); }
+  /* A change saved offline never keeps the PIN. It only remembers which PIN it needs, and waits until that PIN is entered again. */
+  function needOf(fn, args) { return !S.pin || (fn === 'setStatus' && args[1] === 'Done') ? '' : /Drafting$/.test(fn) ? 'draft' : 'lead'; }
+  function queue(fn, args) { S.outbox.push({ fn: fn, args: args, need: needOf(fn, args), t: Date.now() }); save('pwc_outbox', S.outbox); drawTop(); }
+  function canSend(w) { return !w.need || (w.need === 'draft' ? canDraft() : isLead()); }
+  function pinWait() { return S.outbox.filter(function (w) { return !canSend(w); }); }
+  if (S.outbox.some(function (w) { return w.pin != null; })) { S.outbox.forEach(function (w) { if (w.pin != null) { w.need = w.pin ? (/Drafting$/.test(w.fn) ? 'draft' : 'lead') : ''; delete w.pin; } }); save('pwc_outbox', S.outbox); }
   function flush() {
-    if (!S.outbox.length) return Promise.resolve();
-    var w = S.outbox[0];
-    return post(w.fn, w.args, w.pin).then(function () { S.outbox.shift(); save('pwc_outbox', S.outbox); return flush(); })
+    var w = S.outbox.filter(canSend)[0];
+    if (!w) return Promise.resolve();
+    function drop() { S.outbox = S.outbox.filter(function (x) { return x !== w; }); }
+    return post(w.fn, w.args, w.need ? S.pin : '').then(function () { drop(); save('pwc_outbox', S.outbox); return flush(); })
       .catch(function (e) {
-        if (e.refused) { S.outbox.shift(); save('pwc_outbox', S.outbox); toast('A saved change was refused: ' + e.message); return flush(); }
+        if (e.refused) { drop(); save('pwc_outbox', S.outbox); toast('A saved change was refused: ' + e.message); return flush(); }
         setOnline(false);
       });
   }
@@ -162,6 +168,8 @@
     var title = { today: S.me ? 'Hi, ' + S.me.split(' ')[0] : 'Today', sched: 'Schedule', deliv: 'Deliveries', pwc: 'PWC', draft: 'Drafting' }[S.tab];
     var sub = S.tab === 'today' ? nice(S.day || today()) : S.tab === 'deliv' ? 'Upcoming loads' : S.tab === 'pwc' ? 'Premier Woodworking' : S.tab === 'draft' ? 'Shop drawings board' : 'Production schedule';
     var net = S.online ? '<span class="net on">Online</span>' : '<span class="net off">Offline' + (S.outbox.length ? ' · ' + S.outbox.length + ' to send' : '') + '</span>';
+    var pw = S.online ? pinWait() : [];
+    if (pw.length) net = '<button type="button" class="net off" id="bPinW">Enter PIN: ' + pw.length + ' to send</button>';
     if (S.qcWait) net += '<span class="net off">QC: ' + S.qcWait + ' to send</span>';
     var lock = isLead() ? 'Lead' : S.role === 'Drafter' ? 'Drafter' : 'View';
     var h = '<div class="hrow"><div class="grow"><div class="sub">' + esc(sub) + '</div><h1>' + esc(title) + '</h1></div>' + net +
@@ -169,6 +177,7 @@
     if (S.tab === 'today') h += daysStrip(S.day, 'd');
     top.innerHTML = h;
     $('#bMe').onclick = pickPerson;
+    if ($('#bPinW')) $('#bPinW').onclick = function () { pinSheet(null, pw[0].need === 'draft' ? 'draft' : ''); };
     $$('[data-d]', top).forEach(function (b) { b.onclick = function () { setDay(b.getAttribute('data-d')); }; });
   }
   function daysStrip(sel, key) {
@@ -186,11 +195,12 @@
 
   /* ---------- Today ---------- */
   function viewToday() {
+    if (!API) return '<div class="card empty">This device is not set up yet.<br><br><button type="button" class="btn pri" id="bSetup">Set up this device</button></div>';
     if (!S.me) return '<div class="card empty">Pick who you are to see your work.<br><br><button type="button" class="btn pri" id="bPick">I am…</button></div>';
     if (!S.range) return skel();
     var list = itemsOn(S.day, S.me), h = '';
     var dl = (S.dl || []).filter(function (d) { return String(d.date || '').slice(0, 10) === S.day && !d.shipped; });
-    if (dl.length) h += '<button type="button" class="banner" id="bDl" style="text-align:left;width:100%"><span class="bi">' + ICON.truck + '</span><span><b>' + dl.length + ' deliver' + (dl.length > 1 ? 'ies' : 'y') + ' this day</b><br>' + esc(dl.map(function (d) { return d.job; }).join(', ')) + '</span></button>';
+    if (dl.length) h += '<button type="button" class="banner" id="bDl" style="text-align:left;width:100%"><span class="bi">' + ICON.truck + '</span><span><b>' + dl.length + ' deliver' + (dl.length > 1 ? 'ies' : 'y') + ' this day</b><br>' + esc(dl.map(dlvName).join(', ')) + '</span></button>';
     h += noteBox(S.day);
     if (offOn(S.day, S.me)) h += '<div class="card empty">You are off this day (' + esc(offOn(S.day, S.me).reason) + ').</div>';
     var open = list.filter(function (x) { return x.status !== 'Done' && x.status !== 'Cxl'; });
@@ -397,16 +407,16 @@
       }).catch(function (e) { API = was; $('#se').textContent = e.refused ? e.message : 'Could not reach that link. Check it and the connection.'; });
     };
   }
-  function needLead(fn) { if (isLead()) fn(); else pinSheet(fn); }
-  function pinSheet(then, kind) {
+  function needLead(fn, cancel) { if (isLead()) fn(); else pinSheet(fn, '', cancel); }
+  function pinSheet(then, kind, cancel) {
     var dr = kind === 'draft';
     var pin = '';
     openSheet('<div class="grab"></div><h2>' + (dr ? 'Drafter PIN' : 'Lead PIN') + '</h2><div class="sub">' + (dr ? 'Opens the drafting board. On this phone the schedule then shows the drafters.' : 'Needed for holds, moves and edits.') + '</div><div class="pindots" id="pd" aria-hidden="true"></div><div class="err" id="pe" role="alert"></div><div class="pinpad">' +
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, 'OK'].map(function (k) { return '<button type="button" class="btn' + (k === 'OK' ? ' pri' : '') + '" data-k="' + k + '"' + (k === 'C' ? ' aria-label="Clear"' : '') + '>' + k + '</button>'; }).join('') +
       '</div><button type="button" class="btn" id="bX">Cancel</button>');
     function dots() { $('#pd').innerHTML = pin.split('').map(function () { return '<i class="f"></i>'; }).join('') || '<i></i><i></i><i></i><i></i>'; }
-    dots();
-    $('#bX').onclick = closeSheet;
+    dots(); onDismiss = cancel || null;
+    $('#bX').onclick = dismiss;
     $$('[data-k]', $('#sheet')).forEach(function (b) {
       b.onclick = function () {
         var k = b.getAttribute('data-k');
@@ -416,7 +426,7 @@
         $('#pe').textContent = 'Checking…';
         post('getBootstrap', [false], pin).then(function (bt) {
           if (dr ? (bt.role === 'Drafter' || bt.role === 'Admin') : (bt.role === 'Lead' || bt.role === 'Admin')) {
-            S.pin = pin; S.role = bt.role; S.boot = bt; lastUse = Date.now(); pinSet(pin); closeSheet(); draw(); if (then) then();
+            S.pin = pin; S.role = bt.role; S.boot = bt; lastUse = Date.now(); pinSet(pin); closeSheet(); draw(); if (S.outbox.length) refresh(true); if (then) then();
           } else { pin = ''; dots(); $('#pe').textContent = dr ? 'That PIN is not the Drafter PIN.' : 'That PIN is not a Lead PIN.'; }
         }).catch(function (e) { pin = ''; dots(); $('#pe').textContent = e.refused ? e.message : 'No connection. Try again when online.'; });
       };
@@ -506,11 +516,11 @@
         '<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="aTop" style="width:24px;min-height:24px"> Put it first in their day</label>' +
         '<div class="err" id="ae" role="alert"></div><button type="button" class="btn pri" id="aGo">Add task</button><button type="button" class="btn" id="bX">Cancel</button>');
       var hrs = 4;
-      $('#ahm').onclick = function () { hrs = Math.max(0.5, hrs - 0.5); $('#ahv').textContent = hrs; };
-      $('#ahp').onclick = function () { hrs = Math.min(24, hrs + 0.5); $('#ahv').textContent = hrs; };
+      $('#ahm').onclick = function () { hrs = Math.max(0.5, +$('#ahv').textContent - 0.5); $('#ahv').textContent = hrs; };
+      $('#ahp').onclick = function () { hrs = Math.min(24, +$('#ahv').textContent + 0.5); $('#ahv').textContent = hrs; };
       $('#bX').onclick = closeSheet;
       $('#aGo').onclick = function () {
-        var a = { date: $('#aD').value, worker: $('#aW').value, job: $('#aJ').value, task: $('#aT').value.trim(), hrs: hrs, act: '', status: 'To Do', note: $('#aN').value.trim(), top: $('#aTop').checked };
+        hrs = +$('#ahv').textContent; var k = snap('aGo'), a = { date: $('#aD').value, worker: $('#aW').value, job: $('#aJ').value, task: $('#aT').value.trim(), hrs: hrs, act: '', status: 'To Do', note: $('#aN').value.trim(), top: $('#aTop').checked };
         if (!a.job) { $('#ae').textContent = 'Pick a job.'; return; }
         if (!a.task) { $('#ae').textContent = 'Pick or type a task.'; return; }
         if (!a.date) { $('#ae').textContent = 'Pick a day.'; return; }
@@ -519,7 +529,7 @@
         if (S.range && S.range.items) S.range.items.push(tmp);
         draw();
         call('saveAssignment', [a]).then(function (r) { toast('Task added' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
-          .catch(function (e) { S.range.items = S.range.items.filter(function (x) { return x !== tmp; }); draw(); toast(e.message); });
+          .catch(function (e) { if (S.range && S.range.items) S.range.items = S.range.items.filter(function (x) { return x !== tmp; }); draw(); reopen(k, e, function () { addTaskSheet(worker, date); }); });
       };
     });
   }
@@ -579,9 +589,9 @@
         '<button type="button" class="btn pri" id="nGo">Save note</button><button type="button" class="btn" id="bX">Cancel</button>');
       $('#bX').onclick = closeSheet;
       $('#nGo').onclick = function () {
-        var n = $('#nT').value.trim(); closeSheet();
+        var n = $('#nT').value.trim(), k = snap('nGo'); closeSheet();
         if (S.range) { S.range.notes = S.range.notes || {}; S.range.notes[date] = n; } draw();
-        call('setDayNote', [date, n]).then(function (r) { toast('Note saved' + (r && r.queued ? ' (will send when online)' : '')); }).catch(function (e) { toast(e.message); refresh(true); });
+        call('setDayNote', [date, n]).then(function (r) { toast('Note saved' + (r && r.queued ? ' (will send when online)' : '')); }).catch(function (e) { refresh(true); reopen(k, e, function () { noteSheet(date); }); });
       };
     });
   }
@@ -603,7 +613,8 @@
     $('#eDone').onclick = function () { closeSheet(); doneSheet(id); };
     $('#eHold').onclick = function () { closeSheet(); holdSheet(id); };
     $('#eSave').onclick = function () {
-      var w = $('#eW').value, d = $('#eD').value, note = $('#eN').value, hrs = +$('#eH').value || 0;
+      var w = $('#eW').value, d = $('#eD').value, note = $('#eN').value, hrs = +$('#eH').value || 0, k = snap('eSave');
+      if (!d) { toast('Pick a day.'); return; }
       closeSheet();
       needLead(function () {
         var jobs = [];
@@ -614,7 +625,7 @@
         if (w !== x.worker || d !== dayISO(x)) { jobs.push(call('moveAssignment', [x.id, d, w])); patchItem(x.id, { worker: w, date: d }); }
         draw();
         Promise.all(jobs).then(function () { toast(jobs.length ? 'Saved' : 'No changes'); refresh(true); }).catch(function (e) { toast(e.message); refresh(true); });
-      });
+      }, function () { reopen(k, { message: '' }, function () { editSheet(id); }); });
     };
   }
 
@@ -697,16 +708,18 @@
         '<div class="err" id="ve" role="alert"></div><button type="button" class="btn pri" id="vGo">Add delivery</button><button type="button" class="btn" id="bX">Cancel</button>');
       $('#bX').onclick = closeSheet;
       $('#vGo').onclick = function () {
-        var f = { name: $('#vJ').value.trim(), date: $('#vD').value, time: $('#vT').value, site: $('#vS').value.trim(), address: $('#vA').value.trim(), contact: $('#vC').value.trim(), phone: $('#vF').value.trim(), note: $('#vN').value.trim(), pickup: $('#vP').checked }, drv = $('#vR').value, tm = $('#vT').value, hrs = +$('#vH').value || 4;
+        var f = { name: $('#vJ').value.trim(), date: $('#vD').value, time: $('#vT').value, site: $('#vS').value.trim(), address: $('#vA').value.trim(), contact: $('#vC').value.trim(), phone: $('#vF').value.trim(), note: $('#vN').value.trim(), pickup: $('#vP').checked }, drv = $('#vR').value, tm = $('#vT').value, hrs = +$('#vH').value || 4, k = snap('vGo');
         if (!f.name) { $('#ve').textContent = 'Pick or type the job.'; return; }
         if (!f.date) { $('#ve').textContent = 'Pick a date.'; return; }
         closeSheet();
         var tmp = { odoo: f.name, type: f.pickup ? 'Pick up' : 'Ship date', date: f.date, time: tm, site: f.site, address: f.address, contact: f.contact, phone: f.phone, manual: true, note: f.note, driver: drv ? { name: drv, time: tm, hrs: hrs } : null, files: 0 };
         S.dl = (S.dl || []).concat([tmp]); draw();
+        var added = false;
         call('addManual', [f]).then(function (r) {
+          added = true;
           return drv ? call('setDriver', [f.name, f.date, drv, tm, hrs, f.pickup]) : r;
         }).then(function (r) { toast('Delivery added' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
-          .catch(function (e) { S.dl = S.dl.filter(function (x) { return x !== tmp; }); draw(); toast(e.message); });
+          .catch(function (e) { S.dl = S.dl.filter(function (x) { return x !== tmp; }); draw(); if (added) { toast('Delivery added, but the driver was not: ' + e.message); refresh(true); } else reopen(k, e, addDlvSheet); });
       };
     });
   }
@@ -744,7 +757,7 @@
       $('#eP').onchange = function () { $('#eSl').textContent = $('#eP').checked ? 'PICK UP AT' : 'SHIP TO'; };
       $('#bX').onclick = closeSheet;
       $('#eGo').onclick = function () {
-        var f = { name: $('#eJ').value.trim(), date: $('#eD').value, time: $('#eT').value, site: $('#eS').value.trim(), address: $('#eA').value.trim(), contact: $('#eC').value.trim(), phone: $('#eF').value.trim(), note: $('#eN').value.trim(), pickup: $('#eP').checked };
+        var f = { name: $('#eJ').value.trim(), date: $('#eD').value, time: $('#eT').value, site: $('#eS').value.trim(), address: $('#eA').value.trim(), contact: $('#eC').value.trim(), phone: $('#eF').value.trim(), note: $('#eN').value.trim(), pickup: $('#eP').checked }, k = snap('eGo');
         if (!f.name) { $('#ee').textContent = 'Type the job.'; return; }
         if (!f.date) { $('#ee').textContent = 'Pick a date.'; return; }
         closeSheet();
@@ -754,7 +767,7 @@
           /* the driver card follows a move on the schedule; a new time goes on the card too */
           return drv && !moved && f.time !== drv.time ? call('setDriver', [f.name, f.date, drv.name, f.time, drv.hrs || 4, f.pickup]) : r;
         }).then(function (r) { toast('Delivery saved' + (r && r.queued ? ' (will send when online)' : '')); refresh(true); })
-          .catch(function (e) { Object.assign(d, JSON.parse(keep)); draw(); toast(e.message); });
+          .catch(function (e) { Object.assign(d, JSON.parse(keep)); draw(); reopen(k, e, function () { editDlvSheet(dlvList().map(function (x) { return x.id; }).indexOf(d.id)); }); });
       };
     });
   }
@@ -838,11 +851,11 @@
         call('deleteDrafting', [id]).then(function (r) { toast('Deleted' + (r && r.queued ? ' (will send when online)' : '')); loadDrafting(); }).catch(function (e) { S.dr = keep; draw(); toast(e.message); });
       };
       $('#dGo').onclick = function () {
-        var o = { id: id || '', customer: $('#dC').value.trim(), project: $('#dP').value.trim(), task: $('#dT').value.trim(), status: $('#dS').value, drafter: $('#dW').value, ball: $('#dB').value.trim(), due: $('#dD').value, note: $('#dN').value.trim() };
+        var o = { id: id || '', customer: $('#dC').value.trim(), project: $('#dP').value.trim(), task: $('#dT').value.trim(), status: $('#dS').value, drafter: $('#dW').value, ball: $('#dB').value.trim(), due: $('#dD').value, note: $('#dN').value.trim() }, k = snap('dGo');
         $$('[data-dk]', $('#sheet')).forEach(function (c) { o[c.getAttribute('data-dk')] = c.checked; });
         if (!o.customer && !o.project) { $('#de').textContent = 'Type the customer or project.'; return; }
         closeSheet();
-        call('saveDrafting', [o]).then(function (r) { toast((id ? 'Saved' : 'Added') + (r && r.queued ? ' (will send when online)' : '')); loadDrafting(); }).catch(function (e) { toast(e.message); });
+        call('saveDrafting', [o]).then(function (r) { toast((id ? 'Saved' : 'Added') + (r && r.queued ? ' (will send when online)' : '')); loadDrafting(); }).catch(function (e) { reopen(k, e, function () { draftSheet(id); }); });
       };
     });
   }
@@ -864,13 +877,28 @@
   /* ---------- sheet ---------- */
   var lastFocus = null;
   function openSheet(html) {
-    lastFocus = document.activeElement;
+    lastFocus = document.activeElement; onDismiss = null; typed = false;
     var s = $('#sheet'); s.innerHTML = '<div class="sh" role="dialog" aria-modal="true">' + html + '</div>'; s.hidden = false;
     var f = $('button, input, select, textarea', s); if (f) f.focus();
   }
-  function closeSheet() { var s = $('#sheet'); s.hidden = true; s.innerHTML = ''; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
-  $('#sheet').addEventListener('click', function (e) { if (e.target.id === 'sheet') closeSheet(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+  /* what was typed, so a refused save can open the same form again with everything still in it */
+  var onDismiss = null, typed = false;
+  function fields() { return $$('input:not([type=file]), select, textarea, #ahv', $('#sheet')); }
+  function snap(btn) { return { btn: btn, v: fields().map(function (f) { return f.id === 'ahv' ? f.textContent : f.type === 'checkbox' ? f.checked : f.value; }) }; }
+  function reopen(k, e, open) {
+    if (!$('#sheet').hidden) { toast(e.message); return; }
+    open(); if (!$('#' + k.btn)) { if (e.message) toast(e.message); return; }
+    fields().forEach(function (f, i) { var v = k.v[i]; if (v == null) return; if (f.id === 'ahv') f.textContent = v; else if (f.type === 'checkbox') f.checked = v; else f.value = v; });
+    var er = $('.err', $('#sheet')); if (er) er.textContent = e.message; else if (e.message) toast(e.message);
+    typed = true;
+  }
+  /* tap outside or Esc: never throws away typing */
+  function dismiss() { if (typed && $('#sheet textarea, #sheet input:not([type=file])')) { toast('Tap Cancel to close without saving.'); return; } var c = onDismiss; closeSheet(); if (c) c(); }
+  $('#sheet').addEventListener('input', function () { typed = true; });
+  $('#sheet').addEventListener('change', function () { typed = true; });
+  function closeSheet() { var s = $('#sheet'); onDismiss = null; typed = false; s.hidden = true; s.innerHTML = ''; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+  $('#sheet').addEventListener('click', function (e) { if (e.target.id === 'sheet') dismiss(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#sheet').hidden) dismiss(); });
 
   /* ---------- draw + events ---------- */
   function draw() {
@@ -883,7 +911,8 @@
   }
   $('#view').addEventListener('click', function (e) {
     var b = e.target.closest('button, [data-go]'); if (!b) return;
-    var a;
+    var a = ['data-done', 'data-undo', 'data-hold', 'data-todo', 'data-open', 'data-up', 'data-down'].map(function (k) { return b.getAttribute(k); }).filter(Boolean)[0];
+    if (a && String(a).indexOf('new-') === 0) { toast(S.online ? 'This task is still being added. Try again in a moment.' : 'This task is waiting to be sent. Change it when you are online.'); return; }
     if ((a = b.getAttribute('data-done')) != null) doneSheet(a);
     else if ((a = b.getAttribute('data-undo')) != null) { var x = findItem(a); if (x) setStatus(x, 'To Do', x.act); }
     else if ((a = b.getAttribute('data-hold')) != null) holdSheet(a);
@@ -908,6 +937,7 @@
     else if (b.id === 'bAddDl') addDlvSheet();
     else if (b.hasAttribute('data-qc')) location.href = 'qc.html';
     else if (b.id === 'bPick') pickPerson();
+    else if (b.id === 'bSetup') setupSheet();
     else if (b.id === 'bDl') setTab('deliv');
     else if (b.id === 'bUpd') doUpdate();
   });
