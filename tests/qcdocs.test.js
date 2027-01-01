@@ -27,12 +27,12 @@ async function appMode(b, refusePdf) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } }); const p = await ctx.newPage(); const T = 'app mode' + (refusePdf ? ' (script refuses PDFs)' : '') + ': ';
   const got = { photos: [], report: null };
   const JOB = { name: 'Sample - Test Job', hasList: true, loads: 1, hwFrom: '', cabinets: [1, 2, 3].map(n => ({ id: 'c:B' + n + '@101', kind: 'cab', num: 'B' + n, name: 'Base ' + n, room: '101', load: 1, qty: 1 })), parts: [], hardware: [] };
-  await p.route('https://qc.invalid/exec', async r => { const q = JSON.parse(r.request().postData()); let out = { ok: true };
+  await p.route('https://script.google.com/macros/s/TESTQC/exec', async r => { const q = JSON.parse(r.request().postData()); let out = { ok: true };
     if (q.action === 'tJobs') out = { ok: true, t: 1, jobs: [JOB] }; else if (q.action === 'tReports') out = { ok: true, reports: [] };
     else if (q.action === 'tPhoto') { if (refusePdf && /\.pdf$/.test(q.name)) out = { ok: false, error: 'Only photos' }; else { got.photos.push({ name: q.name, head: q.data.slice(0, 28) }); out = { ok: true, file: 'F_' + q.name }; } }
     else if (q.action === 'tSubmit') got.report = q.report;
     await r.fulfill({ contentType: 'application/json', body: JSON.stringify(out) }); });
-  await p.goto('http://localhost:8476/qc.html'); await p.fill('#kurl', 'https://qc.invalid/exec'); await p.fill('#kw', 'test-word'); await p.click('#kwGo'); await p.waitForSelector('[data-job]');
+  await p.goto('http://localhost:8476/qc.html'); await p.fill('#kurl', 'https://script.google.com/macros/s/TESTQC/exec'); await p.fill('#kw', 'test-word'); await p.click('#kwGo'); await p.waitForSelector('[data-job]');
   await p.evaluate(fill, 0); await p.waitForSelector('#send');
   for (let i = 0; i < 12; i++) { const open = await p.evaluate(() => draft().loadQ.map((q, i) => (!q.cleat ? 'cl' + i : !q.print ? 'pr' + i : '')).filter(Boolean)); if (!open.length) break; await p.click('[data-seg="' + open[0] + '"] button >> nth=0'); }
   await p.fill('#by', 'ZZ'); await p.click('#send'); await p.waitForSelector('#sentDone'); await p.waitForFunction(() => !ST.outbox.length, null, { timeout: 15000 });

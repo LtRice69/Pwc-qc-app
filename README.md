@@ -31,4 +31,6 @@ Works on Samsung Galaxy and Amazon Fire tablets (no Google Play needed - you ins
 I send new files > upload them to the repo (replace) > GitHub builds a new Release.
 Tablets show **Update available** next time the app opens > Download update > Install. Reports waiting to send are kept.
 
-Signing key: not in this repo. The build reads it from the Actions secrets `PWC_KEYSTORE_B64`, `PWC_KS_PASS` and `PWC_KEY_PASS` (key alias `pwcqc`). Keep a copy of the key file and its passwords somewhere safe: if they are lost, tablets must uninstall and reinstall. The old key that used to be in `keystore/` was public and is no longer used.
+Signing key: the build signs with the key in the Actions secrets `PWC_KEYSTORE_B64`, `PWC_KS_PASS` and `PWC_KEY_PASS` (alias `pwcqc`) when all three exist. Until then it falls back to the old key in `keystore/`, which is public and should be retired. The first build with the new key does not install over the old app: each tablet uninstalls and reinstalls once. Keep a private copy of the new key file and passwords.
+
+Security (1.0.8): Lead / Drafter PIN is kept only while the app is open and locks after 15 minutes without a touch; pages carry a Content-Security-Policy; Android backup of app data is off.

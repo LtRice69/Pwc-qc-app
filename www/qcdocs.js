@@ -36,48 +36,135 @@
     this.page();
   }
 
-  /* ---------- 1. checked-off Shipping Check List ---------- */
+  /* ---------- 1. checked-off Shipping Check List ----------
+     Same page as the office PC's Shipping Check List (PWC Custom App > Shipping): header boxes, HARDWARE and
+     LOOSE PARTS tables, then the CABINETS page by room, with # | PART | ROOM # | SIZE | QTY | COUNTED | SHIPPED | REVIEWED | NOTE.
+     Filled in from QC:  REVIEWED = passed QC (X = failed),  SHIPPED = loaded on the truck,  COUNTED = the qty that was checked,
+     NOTE = pallet and who checked it, or why it failed.  job.sheet (sent by the PC from 4.9.8) carries the header boxes. */
   async function listPdf(o) {
-    var L = await lib(), job = o.job, rep = o.rep, S = o.S || { items: {}, pallets: {}, loadQ: {}, hwDone: {} };
-    var doc = await L.PDFDocument.create(), F = await doc.embedFont(L.StandardFonts.Helvetica), FB = await doc.embedFont(L.StandardFonts.HelveticaBold);
-    var w = new Writer(L, doc, F, FB, "Shipping Check List (checked off) - " + job.name), M = w.M, W = w.W, red = w.rgb(0.72, 0.1, 0.1), grn = w.rgb(0.05, 0.42, 0.18), gry = w.rgb(0.42, 0.42, 0.42);
-    var rows = (job.cabinets || []).concat(job.parts || []), multi = (job.loads || 1) > 1;
-    var st = function (r) { var s = S.items[r.id]; return { s: s, pass: !!(s && s.last && s.last.pass), fail: !!(s && s.last && !s.last.pass), loaded: !!(s && s.loaded) }; };
-    var nPass = rows.filter(function (r) { return st(r).pass; }).length, nFail = rows.filter(function (r) { return st(r).fail; }).length, nLoad = rows.filter(function (r) { return st(r).loaded; }).length;
-    w.text("P W C", M, 22, true); w.text("SHIPPING CHECK LIST", M + 90, 14, true); w.text("checked off at QC", M + 258, 10, false, gry); w.y -= 26;
-    w.text("Project: " + w.fit(job.name, W - 2 * M - 60, 12, true), M, 12, true); w.y -= 16;
-    w.text("QC by: " + rep.by + "      Date: " + when(rep.t) + "      Report: " + rep.id, M, 9.5); w.y -= 15;
-    w.text(rows.length + " items:  " + nPass + " passed,  " + nFail + " failed,  " + (rows.length - nPass - nFail) + " not checked yet,  " + nLoad + " loaded on the truck", M, 10, true, nFail ? red : grn); w.y -= 14;
-    w.box(M, "yes", 8); w.text("passed QC", M + 12, 8.5); w.box(M + 70, "no", 8); w.text("failed QC", M + 82, 8.5); w.box(M + 138, "", 8); w.text("not checked yet", M + 150, 8.5); w.y -= 16;
-    var X = { box: M + 2, num: M + 18, name: M + 70, qty: M + 262, pal: M + 290, qc: M + 338, load: W - M - 34 };
-    var headRow = function () { w.need(30); w.text("QC", X.box - 2, 8, true, gry); w.text("No.", X.num, 8, true, gry); w.text("Description", X.name, 8, true, gry); w.text("Qty", X.qty, 8, true, gry); w.text("Pallet", X.pal, 8, true, gry); w.text("Checked by", X.qc, 8, true, gry); w.text("Loaded", X.load - 2, 8, true, gry); w.y -= 13; };
-    var loads = []; rows.forEach(function (r) { var l = r.load || 1; if (loads.indexOf(l) < 0) loads.push(l); }); loads.sort(function (a, b) { return a - b; });
-    loads.forEach(function (l) {
-      var inLoad = rows.filter(function (r) { return (r.load || 1) === l; }), rooms = []; inLoad.forEach(function (r) { if (rooms.indexOf(r.room || "") < 0) rooms.push(r.room || ""); });
-      if (multi) { w.need(60); w.text("LOAD " + l, M, 12, true); w.y -= 16; }
-      rooms.forEach(function (room) {
-        var rr = inLoad.filter(function (r) { return (r.room || "") === room; }); w.need(64);
-        w.bar(room || "No room", rr.filter(function (r) { return st(r).pass; }).length + " of " + rr.length + " passed"); headRow();
-        rr.forEach(function (r) { var q = st(r), s = q.s, last = s && s.last, note = q.fail ? clean(last.comment || "FAILED") : ""; w.need(note ? 28 : 16);
-          w.rule(); w.box(X.box, q.pass ? "yes" : q.fail ? "no" : ""); w.text(w.fit(r.num, 48, 10, true), X.num, 10, true); w.text(w.fit((r.kind === "part" ? "" : "") + (r.name || ""), X.qty - X.name - 6, 9.5), X.name, 9.5);
-          w.text(String(r.qty || 1), X.qty + 4, 9.5); w.text(w.fit(s && s.pallet || "", 44, 9), X.pal, 9);
-          w.text(last ? w.fit(last.by + "  " + when(last.t), X.load - X.qc - 8, 8.5) : "", X.qc, 8.5, false, q.fail ? red : undefined); w.box(X.load + 8, q.loaded ? "yes" : "");
-          w.y -= 14; if (note) { w.text(w.fit("Failed: " + note, W - M - X.name, 8.5), X.name, 8.5, false, red); w.y -= 12; } });
-        w.y -= 6;
+    var L = await lib(), job = o.job, rep = o.rep, S = o.S || { items: {}, pallets: {}, loadQ: {}, hwDone: {} }, sh = job.sheet || {}, co = sh.co || {}, dl = sh.deliv || {};
+    var doc = await L.PDFDocument.create(), rgb = L.rgb;
+    var F = await doc.embedFont(L.StandardFonts.Helvetica), FB = await doc.embedFont(L.StandardFonts.HelveticaBold), T = await doc.embedFont(L.StandardFonts.TimesRoman), TB = await doc.embedFont(L.StandardFonts.TimesRomanBold);
+    var W = 612, H = 792, M = 32, CW = W - 2 * M, RH = 20, black = rgb(0, 0, 0), grey = rgb(0.45, 0.45, 0.45), light = rgb(0.91, 0.91, 0.91), mid = rgb(0.55, 0.55, 0.55), red = rgb(0.72, 0.1, 0.1);
+    var pg = null, y = 0, pageNo = 0, title = clean(sh.title || "PACKING LIST"), logo = clean(co.logo || "PWC"), multi = (job.loads || 1) > 1;
+    var text = function (t, x, yy, size, font, color) { pg.drawText(clean(t), { x: x, y: yy, size: size, font: font, color: color || black }); };
+    var fit = function (t, font, size, max, min) { t = clean(t); var q = size; while (q > min && font.widthOfTextAtSize(t, q) > max) q -= 0.5; return q; };
+    var cut = function (t, font, size, max) { t = clean(t); if (font.widthOfTextAtSize(t, size) <= max) return t; while (t.length > 1 && font.widthOfTextAtSize(t + "...", size) > max) t = t.slice(0, -1); return t + "..."; };
+    var lines = function (t, font, size, max, n) { var out = [], cur = ""; clean(t).split(/\s+/).forEach(function (w) { var k = cur ? cur + " " + w : w; if (font.widthOfTextAtSize(k, size) > max && cur) { out.push(cur); cur = w; } else cur = k; }); if (cur) out.push(cur); if (out.length > n) { out = out.slice(0, n); out[n - 1] = cut(out[n - 1] + " ...", font, size, max); } return out; };
+    var line = function (x1, y1, x2, y2, th, c) { pg.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: th, color: c || black }); };
+    /* a 13pt box: "yes" = tick, "no" = X */
+    var box = function (cx, cy, v) { var s = 13, x = cx - 6.5, yy = cy - 6.5; pg.drawRectangle({ x: x, y: yy, width: s, height: s, borderColor: black, borderWidth: 1.2, color: rgb(1, 1, 1) });
+      if (v === "yes") { line(x + 2.6, yy + 6.6, x + 5.4, yy + 3, 1.8); line(x + 5.4, yy + 3, x + 10.6, yy + 10.4, 1.8); }
+      if (v === "no") { line(x + 3, yy + 3, x + 10, yy + 10, 1.8, red); line(x + 3, yy + 10, x + 10, yy + 3, 1.8, red); } };
+    var st = function (id) { var s = S.items[id], last = s && s.last; return { s: s, last: last, pass: !!(last && last.pass), fail: !!(last && !last.pass), loaded: !!(s && s.loaded) }; };
+    var rows = (job.cabinets || []).concat(job.parts || []);
+    var pcs = (job.parts || []).reduce(function (a, r) { return a + (r.qty || 1); }, 0), cabN = (job.cabinets || []).reduce(function (a, r) { return a + (r.qty || 1); }, 0);
+    var roomsOf = function (list) { var out = [], cur = null; list.forEach(function (c) { var k = (multi ? "Load " + (c.load || 1) + " · " : "") + "Room: " + (c.room || "-"); if (!cur || cur.k !== k) { cur = { k: k, items: [] }; out.push(cur); } cur.items.push(c); }); return out; };
+    var head = function (kind) {
+      var big = kind === "first", lz = fit(logo, TB, big ? 32 : 24, big ? 78 : 58, 10), lw = Math.max(big ? 84 : 64, TB.widthOfTextAtSize(logo, lz) + 10);
+      text(logo, M, y - (big ? 30 : 24), lz, TB);
+      if (co.name) text(co.name, M + lw, y - 12, big ? 9.5 : 8.5, TB);
+      if (co.address) text(co.address + (big || !co.phone ? "" : " · " + co.phone), M + lw, y - 23, 8, T);
+      if (big && co.phone) text(co.phone, M + lw, y - 33, 8, T);
+      text(title, W - M - FB.widthOfTextAtSize(title, big ? 15 : 13), y - 16, big ? 15 : 13, FB);
+      var sub = (big ? "Hardware and Loose Parts" : "Cabinets") + " · checked off at QC"; text(sub, W - M - FB.widthOfTextAtSize(sub, 8), y - 28, 8, FB);
+      y -= big ? 42 : 34; line(M, y, W - M, y, 2);
+      var bh = 32, w1 = CW * 0.5, w2 = CW * 0.2, w3 = CW * 0.15;
+      pg.drawRectangle({ x: M, y: y - bh, width: CW, height: bh, borderColor: black, borderWidth: 1.2 });
+      [w1, w1 + w2, w1 + w2 + w3].forEach(function (dx) { line(M + dx, y, M + dx, y - bh, 0.8); });
+      text("JOB", M + 6, y - 9, 6.5, F, grey); if (sh.phase) { var ph = "PHASE / SCHOOL: " + sh.phase; text(ph, M + 30, y - 9, fit(ph, F, 6.5, w1 - 40, 5), F); }
+      text(job.name, M + 6, y - 25, fit(job.name, FB, 14, w1 - 12, 8), FB);
+      text("SHIP DATE", M + w1 + 6, y - 9, 6.5, F, grey); if (sh.shipDate) text(sh.shipDate, M + w1 + 6, y - 25, fit(sh.shipDate, FB, 11, w2 - 10, 7), FB);
+      if (big) { text("LOOSE PIECES", M + w1 + w2 + 6, y - 9, 6.5, F, grey); if (pcs) text(String(pcs), M + w1 + w2 + 6, y - 25, 11, FB); }
+      else { text("ROOMS", M + w1 + w2 + 6, y - 9, 6.5, F, grey); text(String(roomsOf(job.cabinets || []).length), M + w1 + w2 + 6, y - 25, 11, FB); }
+      text("CABINETS", M + w1 + w2 + w3 + 6, y - 9, 6.5, F, grey); if (cabN) text(String(cabN), M + w1 + w2 + w3 + 6, y - 25, 11, FB);
+      y -= bh;
+      var dh = 44, d1 = CW * 0.56, d2 = CW * 0.24;
+      pg.drawRectangle({ x: M, y: y - dh, width: CW, height: dh, borderColor: black, borderWidth: 1.2 });
+      [d1, d1 + d2].forEach(function (dx) { line(M + dx, y, M + dx, y - dh, 0.8); });
+      text("SHIP TO", M + 6, y - 9, 6.5, F, grey); String(dl.ship || "").split("\n").slice(0, 3).forEach(function (l, i) { text(cut(l, F, 8.5, d1 - 12), M + 6, y - 20 - i * 10, 8.5, F); });
+      text("SITE CONTACT", M + d1 + 6, y - 9, 6.5, F, grey); if (dl.contact) text(cut(dl.contact, FB, 10, d2 - 10), M + d1 + 6, y - 24, 10, FB);
+      text("PHONE", M + d1 + d2 + 6, y - 9, 6.5, F, grey); if (dl.phone) text(cut(dl.phone, FB, 10, CW - d1 - d2 - 10), M + d1 + d2 + 6, y - 24, 10, FB);
+      y -= dh;
+      var nh = 20; pg.drawRectangle({ x: M, y: y - nh, width: CW, height: nh, borderColor: black, borderWidth: 1.2 });
+      text("DELIVERY NOTE", M + 6, y - 12.5, 6.5, F, grey); if (dl.note) text(dl.note, M + 74, y - 13, fit(dl.note, FB, 9.5, CW - 84, 6.5), FB);
+      y -= nh;
+      /* QC strip: who, when, the counts, and what the marks mean */
+      var qh = 20, nP = rows.filter(function (r) { return st(r.id).pass; }).length, nF = rows.filter(function (r) { return st(r.id).fail; }).length, nL = rows.filter(function (r) { return st(r.id).loaded; }).length;
+      pg.drawRectangle({ x: M, y: y - qh, width: CW, height: qh, color: rgb(0.96, 0.96, 0.96), borderColor: black, borderWidth: 1.2 });
+      text("QC", M + 6, y - 12.5, 6.5, F, grey); var qs = "by " + rep.by + "  " + when(rep.t) + "   ·   " + rows.length + " lines:  " + nP + " reviewed,  " + nF + " failed,  " + nL + " loaded"; text(qs, M + 22, y - 13, fit(qs, FB, 9, CW * 0.6, 6.5), FB, nF ? red : black);
+      var kx = W - M - 150; box(kx, y - 10, "yes"); text("= done", kx + 10, y - 12.5, 7, F); box(kx + 50, y - 10, "no"); text("= failed QC", kx + 60, y - 12.5, 7, F);
+      y -= qh + 11;
+    };
+    var newPage = function (kind) { pg = doc.addPage([W, H]); pageNo++; y = H - M; if (kind) { head(kind); return; }
+      text(logo + "  " + title, M, y - 10, 9, FB); var jn = job.name + "  (continued)"; text(jn, W - M - FB.widthOfTextAtSize(clean(jn), 9), y - 10, 9, FB); y -= 16; line(M, y, W - M, y, 1.5); y -= 6; };
+    var tableHeader = function (t, note, cl) { pg.drawRectangle({ x: M, y: y - 15, width: CW, height: 15, color: light, borderColor: black, borderWidth: 1.2 });
+      text(t, M + 6, y - 11, 9.5, FB); text(note, W - M - F.widthOfTextAtSize(clean(note), 7) - 6, y - 10.5, 7, F); y -= 15;
+      pg.drawRectangle({ x: M, y: y - 12, width: CW, height: 12, borderColor: black, borderWidth: 1 });
+      cl.forEach(function (c) { var center = ["no", "qty", "cnt", "shp", "rev"].indexOf(c.k) >= 0, tw = FB.widthOfTextAtSize(c.h, 6); text(c.h, center ? c.x + (c.w - tw) / 2 : c.x + 4, y - 8.5, 6, FB); if (c.x > M) line(c.x, y, c.x, y - 12, 0.6); });
+      y -= 12; };
+    var grid = function (cl, top, bot) { pg.drawRectangle({ x: M, y: bot, width: CW, height: top - bot, borderColor: mid, borderWidth: 0.5 }); cl.forEach(function (c) { if (c.x > M) line(c.x, top, c.x, bot, 0.5, mid); }); line(M, top, M, bot, 1.2); line(W - M, top, W - M, bot, 1.2); };
+    var center = function (t, c, cy, size, font, color) { t = clean(t); text(t, c.x + (c.w - font.widthOfTextAtSize(t, size)) / 2, cy, size, font, color); };
+    /* the three QC columns + note for one line. q = st(id) for a cabinet / part, or {hw: "Yes"|"No"|"N/A"|"", loaded} for hardware */
+    var marks = function (cl, q, qty, cy, bot) { var C = {}; cl.forEach(function (c) { C[c.k] = c; });
+      var done = q.pass || q.fail, note = "";
+      if (q.pass) center(String(qty || 1), C.cnt, cy - 4, 11, FB);
+      if (q.na) center("N/A", C.rev, cy - 3, 8, FB); else box(C.rev.x + C.rev.w / 2, cy, q.pass ? "yes" : q.fail ? "no" : "");
+      box(C.shp.x + C.shp.w / 2, cy, q.loaded ? "yes" : "");
+      if (q.fail) note = "FAILED: " + (q.last && q.last.comment || q.why || "see QC report"); else if (done || q.by) note = [q.s && q.s.pallet, (q.last && q.last.by) || q.by].filter(Boolean).join(" · ");
+      if (q.extra) note = [note, q.extra].filter(Boolean).join(" · ");
+      lines(note, F, 6.5, C.note.w - 6, 2).forEach(function (l, i, all) { text(l, C.note.x + 3, bot + (all.length === 1 ? 7.5 : 11 - i * 7.5), 6.5, F, q.fail ? red : black); }); };
+    var tail = function (label) { if (y - 82 < 18) newPage();
+      pg.drawRectangle({ x: M, y: y - 46, width: CW, height: 46, borderColor: black, borderWidth: 1.2 }); text("SHORTAGES / DAMAGE / REMARKS" + (label ? " - " + label : ""), M + 6, y - 9, 6.5, F, grey);
+      var rem = []; rows.forEach(function (r) { var q = st(r.id); if (q.fail) rem.push(r.num + " failed QC" + (q.last.comment ? ": " + q.last.comment : "")); });
+      var lq = S.loadQ || {}; Object.keys(lq).forEach(function (l) { rem.push((multi ? "Load " + l + ": " : "") + "hanging cleat / toe kick " + (lq[l].cleat || "-") + ", installation print " + (lq[l].print || "-")); });
+      lines(rem.join("   |   "), F, 7.5, CW - 14, 3).forEach(function (l, i) { text(l, M + 6, y - 20 - i * 9, 7.5, F); });
+      y -= 70; var SO = (sh.signoff && sh.signoff.length ? sh.signoff : ["Packed by", "Checked by", "Driver", "Received by", "Date"]).slice(0, 6), sw = (CW - (SO.length - 1) * 12) / SO.length;
+      SO.forEach(function (l, k) { var sx = M + k * (sw + 12); if (/^checked by$/i.test(l)) text(rep.by + "  " + when(rep.t), sx + 2, y + 3, fit(rep.by + "  " + when(rep.t), FB, 9, sw - 4, 6), FB); line(sx, y, sx + sw, y, 1.2); text(l.toUpperCase(), sx, y - 9, 6.5, F); });
+      y -= 20; };
+    var setX = function (cl, flex) { cl[flex].w = CW - cl.reduce(function (a, c) { return a + c.w; }, 0); var x = M; cl.forEach(function (c) { c.x = x; x += c.w; }); return cl; };
+    var cols = setX([{ k: "no", w: 20, h: "#" }, { k: "part", w: 0, h: "PART" }, { k: "room", w: 74, h: "ROOM #" }, { k: "size", w: 88, h: "SIZE" }, { k: "qty", w: 40, h: "QTY" }, { k: "cnt", w: 46, h: "COUNTED" }, { k: "shp", w: 44, h: "SHIPPED" }, { k: "rev", w: 48, h: "REVIEWED" }, { k: "note", w: 70, h: "NOTE" }], 1);
+    var section = function (t, list, note, each) { if (!list.length) return; if (y - 15 - 12 - RH * 2 < M + 20) newPage(); tableHeader(t, note, cols);
+      list.forEach(function (r, i) { if (y - RH < M + 14) { line(M, y, W - M, y, 1.2); newPage(); tableHeader(t + " (cont.)", "", cols); }
+        var top = y, bot = y - RH, cy = bot + RH / 2; grid(cols, top, bot); center(String(i + 1), cols[0], cy - 2.5, 7, F, grey);
+        var pw = cols[1].w - 8; text(r.part, cols[1].x + 4, cy - 3.2, fit(r.part, FB, 9.5, pw, 6.5), FB);
+        if (r.room) text(r.room, cols[2].x + 4, cy - 3, fit(r.room, F, 8.5, cols[2].w - 8, 6), F);
+        if (r.size) text(r.size, cols[3].x + 4, cy - 3, fit(r.size, FB, 8.5, cols[3].w - 8, 6), FB);
+        if (r.qty !== "" && r.qty != null) center(String(r.qty), cols[4], cy - 4, 11, FB);
+        marks(cols, each(r), r.qty, cy, bot); y = bot; });
+      line(M, y, W - M, y, 1.2); y -= 10; };
+    /* hardware lines: the PC's own rows when it sent them (job.sheet.hw), else the names; the tablet's answers are matched by name */
+    var hwRep = rep.hw, hwDone = S.hwDone || {}, hwBy = hwRep ? rep.by : (Object.keys(hwDone).length ? hwDone[Object.keys(hwDone)[0]].by : ""), nm = function (v) { return String(v || "").toLowerCase().replace(/[^a-z0-9]/g, ""); };
+    var hwRows = (sh.hw && sh.hw.length ? sh.hw : (job.hardware || []).map(function (n) { return { part: n }; })).map(function (r) { return { part: [r.part, sh.hw && sh.hw.length ? "" : ""].join(""), room: r.room || "", size: r.size || "", qty: r.qty == null ? "" : r.qty, key: nm([r.part, r.size].filter(Boolean).join(" ")) }; });
+    var hwAns = {}; if (hwRep) hwRep.items.forEach(function (x) { hwAns[nm(x.name)] = x; });
+    newPage("first");
+    section("HARDWARE", hwRows, hwRows.length + " line" + (hwRows.length === 1 ? "" : "s") + (hwRep ? " · checked in this report" : hwBy ? " · checked earlier by " + hwBy : " · not checked yet"), function (r) { var a = hwAns[r.key] || hwAns[nm(r.part)], v = a ? a.val : "";
+      return { pass: v === "Yes", fail: v === "No", na: v === "N/A", loaded: !!(hwRep && hwRep.loaded === true && v === "Yes"), by: v ? rep.by : "", why: "missing", extra: a ? [a.qty ? "qty " + a.qty : "", a.keyNo ? "key # " + a.keyNo : ""].filter(Boolean).join(" ") : "" }; });
+    var loose = (job.parts || []).map(function (r) { return { id: r.id, part: r.num, room: (multi ? "L" + (r.load || 1) + " " : "") + (r.room || ""), size: r.name || "", qty: r.qty || 1 }; });
+    section("LOOSE PARTS", loose, loose.length + " line" + (loose.length === 1 ? "" : "s") + (pcs ? " · " + pcs + " pieces" : ""), function (r) { return st(r.id); });
+    var cabs = job.cabinets || [];
+    /* checked at QC but not on the office list */
+    var known = {}; rows.forEach(function (r) { known[r.id] = 1; }); var extra = Object.keys(S.items).filter(function (k) { return !known[k]; }).map(function (k) { var s = S.items[k]; return { id: k, part: [s.num, s.name].filter(Boolean).join(" "), room: s.room || "", size: "", qty: "" }; });
+    section("ADDED AT QC (NOT ON THE LIST)", extra, extra.length + " line" + (extra.length === 1 ? "" : "s"), function (r) { return st(r.id); });
+    tail(cabs.length ? "HARDWARE AND LOOSE PARTS" : "");
+    if (cabs.length) {
+      newPage("cab");
+      var cc = setX([{ k: "no", w: 32, h: "ID" }, { k: "name", w: 0, h: "CABINET" }, { k: "size", w: 132, h: "W x H x D" }, { k: "qty", w: 34, h: "QTY" }, { k: "cnt", w: 46, h: "COUNTED" }, { k: "shp", w: 44, h: "SHIPPED" }, { k: "rev", w: 48, h: "REVIEWED" }, { k: "note", w: 70, h: "NOTE" }], 1), groups = roomsOf(cabs);
+      tableHeader("CABINETS", cabN + " cabinet" + (cabN === 1 ? "" : "s") + " · " + groups.length + " room" + (groups.length === 1 ? "" : "s"), cc);
+      groups.forEach(function (g) {
+        if (y - 14 - RH < M + 14) { line(M, y, W - M, y, 1.2); newPage(); tableHeader("CABINETS (cont.)", "", cc); }
+        pg.drawRectangle({ x: M, y: y - 14, width: CW, height: 14, color: rgb(0.95, 0.95, 0.95), borderColor: black, borderWidth: 0.9 }); text(g.k, M + 6, y - 10, 8, FB);
+        var gp = g.items.filter(function (c) { return st(c.id).pass; }).length, gt = gp + " of " + g.items.length + " reviewed"; text(gt, W - M - 6 - F.widthOfTextAtSize(gt, 7), y - 10, 7, F); y -= 14;
+        g.items.forEach(function (c) { if (y - RH < M + 14) { line(M, y, W - M, y, 1.2); newPage(); tableHeader("CABINETS (cont.)", "", cc); }
+          var top = y, bot = y - RH, cy = bot + RH / 2; grid(cc, top, bot);
+          text(cut(c.num, FB, 8.5, cc[0].w - 6), cc[0].x + 4, cy - 3, 8.5, FB); text(c.name || "", cc[1].x + 4, cy - 3.2, fit(c.name || "", FB, 9.5, cc[1].w - 8, 6), FB);
+          if (c.size) text(c.size, cc[2].x + 4, cy - 3, fit(c.size, FB, 8.5, cc[2].w - 8, 6), FB);
+          center(String(c.qty || 1), cc[3], cy - 4, 11, FB); marks(cc, st(c.id), c.qty, cy, bot); y = bot; });
       });
-      var lq = S.loadQ && S.loadQ[l]; if (lq) { w.need(20); w.text((multi ? "Load " + l + ": " : "") + "Hanging cleat / toe kick: " + (lq.cleat || "-") + "      Installation print: " + (lq.print || "-") + "      (" + lq.by + " " + when(lq.t) + ")", M, 9); w.y -= 16; }
-    });
-    /* items checked that are not on the office list */
-    var known = {}; rows.forEach(function (r) { known[r.id] = 1; }); var extra = Object.keys(S.items).filter(function (k) { return !known[k]; });
-    if (extra.length) { w.bar("Added at QC (not on the list)"); extra.forEach(function (k) { var s = S.items[k], last = s.last || {}; w.need(16); w.rule(); w.box(X.box, last.pass ? "yes" : "no"); w.text(w.fit(s.num || "", 48, 10, true), X.num, 10, true); w.text(w.fit(s.name || "", X.qty - X.name - 6, 9.5), X.name, 9.5); w.text(w.fit(s.pallet || "", 44, 9), X.pal, 9); w.text(last.by ? w.fit(last.by + "  " + when(last.t), X.load - X.qc - 8, 8.5) : "", X.qc, 8.5); w.box(X.load + 8, s.loaded ? "yes" : ""); w.y -= 14; }); w.y -= 6; }
-    /* hardware */
-    var hw = rep.hw, hwList = hw ? hw.items : (job.hardware || []).map(function (n) { return { name: n, val: "" }; });
-    if (hwList.length) { var done = S.hwDone || {}; w.bar("Hardware", hw ? "checked in this report" : Object.keys(done).length ? "checked earlier by " + done[Object.keys(done)[0]].by : "not checked yet");
-      hwList.forEach(function (x) { w.need(16); w.rule(); w.box(X.box, x.val === "Yes" ? "yes" : x.val === "No" ? "no" : ""); w.text(w.fit(x.name, 300, 9.5), X.num, 9.5); w.text(w.fit((x.val === "N/A" ? "N/A" : "") + (x.qty ? "  qty " + x.qty : "") + (x.keyNo ? "  key # " + x.keyNo : ""), 180, 9), X.qc, 9); w.y -= 14; });
-      if (hw && hw.special && hw.special.text) { w.need(16); w.para("Special order: " + hw.special.text, X.num, 9, W - M - X.num); }
-      if (hw) { w.need(16); w.text("Hardware loaded on the truck: " + (hw.loaded === true ? "Yes" : hw.loaded === false ? "No" : "-"), X.num, 9, true); w.y -= 14; } w.y -= 6; }
-    w.need(70); w.y -= 18; w.text("Loaded by: ______________________      Driver: ______________________      Received by: ______________________", M, 9.5); w.y -= 22; w.text("Date: ______________", M, 9.5);
-    w.foot("PWC Shipping Check List - " + job.name + " - QC " + rep.by + " " + when(rep.t));
+      line(M, y, W - M, y, 1.2); y -= 10; tail("CABINETS");
+    }
+    var ps = doc.getPages(); ps.forEach(function (p, k) { p.drawText(clean(logo + " Shipping Check List · " + job.name + " · checked off at QC"), { x: M, y: 16, size: 6.5, font: F, color: grey });
+      var pt = "QC " + rep.by + " " + when(rep.t) + " · Page " + (k + 1) + " of " + ps.length; p.drawText(pt, { x: W - M - F.widthOfTextAtSize(pt, 6.5), y: 16, size: 6.5, font: F, color: grey }); });
     return doc.save();
   }
 
