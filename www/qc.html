@@ -345,9 +345,18 @@ async function makeDocs(j, rep) {
 /* the app: into Download/PWC QC/<job> on the tablet. Browser / iPhone: nothing automatic (the buttons on the Sent screen save or share). */
 async function saveDocsToTablet(D) { const P = nativeQC(); if (!P || !P.savePdf) return false;
   try { let where = ""; for (const f of D.files) { const r = await P.savePdf({ b64: f.b64, name: f.name, folder: PWCQCDocs.safe(D.job) }); where = r && r.folder || where; } D.saved = where || "Download/PWC QC"; await saveDocs(); return true; } catch (e) { D.saveErr = e.message || String(e); return false; } }
+/* pallet label from the tablet; printed here = the office is not asked for it */
+async function labelSheet(jobName, pallet, load, printed) {
+  let size = (await Store.get("lblSize")) || "4x6"; const N = { "4x6": "4 x 6 (Zebra)", dymo: "4 x 2-1/8 (DYMO)" };
+  sheet(`<h2 style="margin-top:0">Print label for ${esc(pallet)}</h2><label class="f">Label size</label>${seg("lsz", N[size], Object.values(N))}<div class="sub" style="margin-top:8px">${nativeQC() ? "The print screen opens. Tap the printer name at the top and pick the label printer." : "The label opens as a PDF. Print it from there."}</div><div class="row" style="margin-top:14px"><button class="btn primary" id="lsGo">🖨 Print</button><button class="btn" data-close>Cancel</button></div>`, sh => {
+    wireSeg(sh, "lsz", v => { size = Object.keys(N).find(k => N[k] === v); Store.set("lblSize", size); sh.querySelectorAll('[data-seg="lsz"] button').forEach(b => b.classList.toggle("on", b.dataset.v === v)); });
+    $("lsGo").onclick = async () => { $("lsGo").disabled = true;
+      try { const r = await PWCQCDocs.label({ job: jobName, pallet, load, size }); await printDoc({ name: r.name, b64: toB64(r.bytes), media: size }); } catch (e) { toast("Couldn't make the label: " + (e.message || e), 5000); $("lsGo").disabled = false; return; }
+      sh.remove(); sheet(`<h2 style="margin-top:0">Did the label print?</h2><p class="sub">Yes = the office won't print it again.</p><div class="row"><button class="btn primary" id="lsYes">Yes, it printed</button><button class="btn" data-close>No</button></div>`, s2 => { $("lsYes").onclick = () => { s2.remove(); printed(); }; }); }; });
+}
 async function printDoc(f) {
   const P = nativeQC();
-  if (P) { try { await P.printPdf({ b64: f.b64, name: f.name.replace(/\.pdf$/i, "") }); } catch (e) { toast("Couldn't open the print screen: " + (e.message || e), 5000); } return; }
+  if (P) { try { await P.printPdf({ b64: f.b64, name: f.name.replace(/\.pdf$/i, ""), media: f.media || "" }); } catch (e) { toast("Couldn't open the print screen: " + (e.message || e), 5000); } return; }
   const blob = new Blob([fromB64(f.b64)], { type: "application/pdf" });
   try { const file = new File([blob], f.name, { type: "application/pdf" }); if (/iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: f.name }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
   const u = URL.createObjectURL(blob), w = window.open(u, "_blank"); if (!w) downloadDoc(f); else toast("The PDF is open. Use Print in the browser.", 4000); setTimeout(() => URL.revokeObjectURL(u), 120000);
@@ -650,7 +659,7 @@ function scrPallet(app) {
     </div><div><h2>Pallet photos <span class="sub">(required)</span></h2>
     ${sentPh > 0 ? `<div class="sub">${plural(sentPh, "photo")} sent before.</div>` : ""}
     ${photoBlock(dp ? dp.photos : draftPallet(name, P.load).photos, "Pallet photo")}
-    <h2>Need a pallet label?</h2>${seg("lbl", labelVal, ["No", "Yes"])}<div class="sub" style="margin-top:4px">Yes = the office gets "Print pallet label" for ${esc(name)} when this report is sent.</div>
+    <h2>Need a pallet label?</h2>${seg("lbl", labelVal, ["No", "Yes"])}<button class="btn" id="lblHere" style="margin-left:8px">🖨 Print label here</button><div class="${dp && dp.labelHere ? "ok" : "sub"}" style="margin-top:4px">${dp && dp.labelHere ? "✔ Label printed from this tablet." : `Yes = the office prints the label for ${esc(name)} when this report is sent. Or print it here, if there is a label printer on the Wi-Fi.`}</div>
     ${P.loaded ? `<div class="banner info" style="margin-top:14px">🚚 This pallet is loaded.</div>` : dp && palUsed(dp) ? `<div class="sub" style="margin-top:14px">🚚 Truck photo is asked on the Sign off page (or say it has no photo).</div>` : `<button class="btn big" id="toLoad">🚚 Put this pallet on the truck now</button><div class="sub" style="margin-top:4px">Adds it to this report - the truck photo is asked at Sign off.</div>`}
     </div></div>
     ${palNew ? `<button class="btn ghost danger" id="delPal" style="margin-top:14px">Delete pallet ${esc(name)}</button>` : ""}
@@ -661,7 +670,8 @@ function scrPallet(app) {
   $("addTo").onclick = () => { ST.sel = new Set(); go("palpick"); };
   $("nextPal").onclick = () => { const dp2 = draft().pallets.find(x => x.pallet === name); if (rows.length && !(P.photos || (dp2 && dp2.photos.length))) toast(`Remember: ${name} still needs a pallet photo before Send.`, 3500); const n = nextPalletName(j); draftPallet(n, P.load); persist(); ST.pallet = n; ST.sel = new Set(); go("palpick"); };
   wirePhotos(app, redraw);
-  wireSeg(app, "lbl", v => { draftPallet(name, P.load).label = v === "Yes"; persist(); redraw(); });
+  wireSeg(app, "lbl", v => { const q = draftPallet(name, P.load); q.label = v === "Yes"; delete q.labelHere; persist(); redraw(); });
+  $("lblHere").onclick = () => labelSheet(j.name, name, P.load, () => { const q = draft().pallets.find(x => x.pallet === name); if (q) { q.label = false; q.labelHere = true; persist(); } redraw(); });
   if ($("toLoad")) $("toLoad").onclick = () => { draftPallet(name, P.load).toLoad = true; persist(); toast(`${name} added - the truck photo is asked at Sign off.`); redraw(); };
   wireCommon(app);
 }
@@ -722,8 +732,8 @@ function scrItem(app) {
     ${F.recheck ? `<div class="banner bad">Re-check: this failed before. If it passes now, the report shows "Re-checked, passed".</div>` : ""}
     <label class="f">Pallet</label>${inRun ? `<div class="chips"><span class="chip on">${esc(F.pallet)}</span></div>` : `<div class="chips">${pals.map(p => `<button class="chip ${F.pallet === p ? "on" : ""}" data-pal="${esc(p)}">${esc(p)}</button>`).join("")}<button class="chip" id="newPalI">+ New pallet</button></div>`}
     <label class="f">Pass QC</label>${seg("pass", F.pass === true ? "Yes" : F.pass === false ? "No" : "", ["Yes", "No"], { Yes: "yes", No: "no" })}
-    ${F.pass === false ? `<div class="banner bad">QC failed - Martin gets an email as soon as this report is sent. It stays off the truck.</div>` : ""}
-    <label class="f" for="cmt">Comment${F.pass === false ? " - what's wrong? (required)" : ""}</label>${F.pass === false ? `<div class="chips" style="margin-bottom:8px">${WHY.map(w => `<button type="button" class="chip why ${F.comment.split(", ").includes(w) ? "on" : ""}" data-why="${w}">${w}</button>`).join("")}</div>` : ""}<textarea id="cmt" placeholder="${F.pass === false ? "Goes in the email to Martin" : "Optional"}">${esc(F.comment)}</textarea>
+    ${F.pass === false ? `<div class="banner bad">QC failed. The office sees it as soon as this report is sent. It stays off the truck.</div>` : ""}
+    <label class="f" for="cmt">Comment${F.pass === false ? " - what's wrong? (required)" : ""}</label>${F.pass === false ? `<div class="chips" style="margin-bottom:8px">${WHY.map(w => `<button type="button" class="chip why ${F.comment.split(", ").includes(w) ? "on" : ""}" data-why="${w}">${w}</button>`).join("")}</div>` : ""}<textarea id="cmt" placeholder="${F.pass === false ? "The office sees this" : "Optional"}">${esc(F.comment)}</textarea>
     <label class="f">Photos <span class="sub">${F.pass === false ? "(take one, then circle the problem with your finger)" : "(optional - the pallet photo is what's required)"}</span></label>${photoBlock(F.photos, "Item photo")}
     ${!isCab ? `<label class="f">Part label photo <span class="sub">(optional)</span></label>${photoBlock(F.labelPhoto, "Label photo")}` : ""}
     <button class="btn primary big" id="save">Save</button>
@@ -858,7 +868,7 @@ function scrSign(app) {
   const ph = d.items.reduce((a, i) => a + i.photos.length + (i.labelPhoto || []).length, 0) + d.pallets.reduce((a, p) => a + p.photos.length + (p.loadPhotos || []).length, 0) + (d.hw ? d.hw.items.reduce((a, x) => a + x.photos.length, 0) + d.hw.extraPhotos.length + d.hw.loadedPhotos.length + d.hw.special.photos.length : 0);
   app.innerHTML = `<h1>Sign off &amp; send</h1><div class="cols side">
     <div class="card aside"><b>${esc(j.name)}</b><div class="sub" style="margin-top:4px">${plural(usedP.length, "pallet")} · ${plural(d.items.filter(i => i.kind === "cab").length, "cabinet")} · ${plural(d.items.filter(i => i.kind === "part").length, "part")}${d.hw ? ` · hardware ${plural(d.hw.items.length, "item")}` : ""} · ${plural(ph, "photo")}</div>
-      ${fails.length ? `<div class="bad" style="margin-top:6px"><b>${fails.length} failed:</b> ${fails.map(f => esc(f.num + " " + (f.name || ""))).join(", ")} - Martin gets an email.</div>` : d.items.length ? `<div class="ok" style="margin-top:6px">Everything checked in this report passed.</div>` : ""}
+      ${fails.length ? `<div class="bad" style="margin-top:6px"><b>${fails.length} failed:</b> ${fails.map(f => esc(f.num + " " + (f.name || ""))).join(", ")} - stays off the truck.</div>` : d.items.length ? `<div class="ok" style="margin-top:6px">Everything checked in this report passed.</div>` : ""}
       ${d.pallets.filter(p => p.label).length ? `<div style="margin-top:6px">🏷 Pallet label for ${d.pallets.filter(p => p.label).map(p => esc(p.pallet)).join(", ")} - the office prints it.</div>` : ""}</div>
     <div class="main">${noPhoto.length ? `<div class="banner bad">Pallet photo missing: ${noPhoto.map(p => `<button class="btn small" data-gp="${esc(p.pallet)}">${esc(p.pallet)}</button>`).join(" ")}</div>` : ""}
     ${noLabel.length ? `<div class="banner warn">Pallet label not answered: ${noLabel.map(p => `<button class="btn small" data-gp="${esc(p.pallet)}">${esc(p.pallet)}</button>`).join(" ")}</div>` : ""}

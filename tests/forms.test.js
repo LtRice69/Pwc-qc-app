@@ -77,6 +77,15 @@ async function practice(b) {   /* a tablet that is not set up can try the whole 
   await p.click('#send'); await p.waitForSelector('#sentDone', { timeout: 15000 }); ok(await p.evaluate(() => ST.sent && ST.docs.slice(-1)[0].files.length === 2), 'practice: Send makes both PDFs'); await p.screenshot({ path: OUT + '/forms-practice-sent.png', fullPage: true }); await p.click('#sentDone'); await p.waitForTimeout(300);
   ok(!out.length, 'practice: nothing goes out', out); await p.goto('http://localhost:8482/qc.html'); await p.waitForSelector('#practice'); ok(await p.evaluate(() => !!ST.drafts['Real - Job'] && !ST.outbox.length && !ST.docs.length), 'practice: real reports are as they were'); ok(!errs.length, 'practice: no page errors', errs); await c.close();
 }
+async function label(b) {   /* pallet label from the tablet, in both sizes; printed here = the office is not asked for it */
+  const c = await b.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' }), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message)); await p.route('https://fonts.googleapis.com/**', r => r.abort());
+  await p.addInitScript(() => { window.Capacitor = { isNativePlatform: () => true, Plugins: { PwcPrint: { printPdf: async o => { window.pr = o; } } } }; });
+  await p.goto('http://localhost:8482/qc.html?practice=1'); await p.click('[data-job="Hargrave - Lemont Fire Station #4"]'); await p.click('#newPal'); await p.click('[data-all] >> nth=0'); await p.click('#ppGo'); await p.click('[data-seg="lbl"] [data-v="Yes"]');
+  const dp = () => p.evaluate(() => { const q = draft().pallets[0]; return [q.label, !!q.labelHere]; }), print = async v => { await p.click('#lblHere'); if (v) await p.click(`[data-seg="lsz"] [data-v^="${v}"]`); await p.click('#lsGo'); await p.waitForSelector('#lsYes'); const r = await p.evaluate(async () => { const d = await PDFLib.PDFDocument.load(pr.b64); return [pr.media, d.getPageCount(), d.getPage(0).getWidth(), d.getPage(0).getHeight()]; }); fs.writeFileSync(OUT + '/label-' + r[0] + '.pdf', Buffer.from(await p.evaluate(() => pr.b64), 'base64')); return r.join(); };
+  ok(await print() === '4x6,1,288,432', 'label: 4 x 6 goes to the print screen in its own size'); await p.click('.sheet [data-close]'); ok((await dp()).join() === 'true,false', 'label: not printed = the office still prints it');
+  ok(await print('4 x 2') === 'dymo,1,288,153', 'label: DYMO size'); await p.click('#lsYes'); ok((await dp()).join() === 'false,true' && /printed from this tablet/.test(await p.innerText('#app')), 'label: printed here, the office is not asked'); await p.screenshot({ path: OUT + '/forms-label.png', fullPage: true });
+  await p.click('#lblHere'); ok(await p.isVisible('[data-seg="lsz"] [data-v^="4 x 2"].on'), 'label: the tablet remembers the size'); await p.screenshot({ path: OUT + '/forms-label-sheet.png' }); ok(!errs.length, 'label: no page errors', errs); await c.close();
+}
 async function full(b) {   /* a tablet without space must not hang or keep quiet */
   const c = await b.newContext({ serviceWorkers: 'block' }), p = await c.newPage(); await p.route('**/qc.html', async r => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(ROOT, 'qc.html'), 'utf8').replace('mode:"app"', 'mode:"demo"') })); await p.route('https://fonts.googleapis.com/**', r => r.abort());
   await p.goto('http://localhost:8482/qc.html'); await p.waitForSelector('[data-job]');
@@ -105,6 +114,6 @@ async function shop(b, size) {
 (async () => {
   await new Promise(r => srv.listen(8482, r)); const b = await chromium.launch(), sz = [{ width: 1280, height: 800 }, { width: 390, height: 844 }];
   const go = (f, ...a) => f(b, ...a).catch(e => ok(false, f.name + ' stopped: ' + String(e.message).slice(0, 300) + (e.stack.match(/forms\.test\.js:\d+:\d+/) || [''])[0]));
-  try { await Promise.all([go(full), go(circle), go(speak), go(practice), ...sz.map(s => go(qc, s)), ...sz.map(s => go(shop, s))]); } finally { await b.close(); srv.close(); }
+  try { await Promise.all([go(full), go(circle), go(speak), go(practice), go(label), ...sz.map(s => go(qc, s)), ...sz.map(s => go(shop, s))]); } finally { await b.close(); srv.close(); }
   console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();

@@ -32,7 +32,7 @@ import java.io.OutputStream;
 /**
  * PWC Shop: print a PDF through Android's own print screen (it finds the Wi-Fi printers),
  * and save a PDF into Download/PWC QC/<job> on the tablet.
- * JS: Capacitor.Plugins.PwcPrint.printPdf({b64, name}) / savePdf({b64, name, folder})
+ * JS: Capacitor.Plugins.PwcPrint.printPdf({b64, name, media}) / savePdf({b64, name, folder})
  */
 @CapacitorPlugin(name = "PwcPrint")
 public class PwcPrintPlugin extends Plugin {
@@ -43,10 +43,18 @@ public class PwcPrintPlugin extends Plugin {
         return s.isEmpty() ? def : s;
     }
 
+    /** paper to start with: pallet labels are 4 x 6 or 4 x 2-1/8, everything else is Letter */
+    private static PrintAttributes.MediaSize size(String media) {
+        if ("4x6".equals(media)) return PrintAttributes.MediaSize.NA_INDEX_4X6;
+        if ("dymo".equals(media)) return new PrintAttributes.MediaSize("PWC_4X2", "Label 4 x 2-1/8", 4000, 2125);
+        return PrintAttributes.MediaSize.NA_LETTER;
+    }
+
     @PluginMethod
     public void printPdf(final PluginCall call) {
         final String b64 = call.getString("b64");
         final String name = clean(call.getString("name"), "PWC QC");
+        final String media = call.getString("media", "");
         if (b64 == null || b64.isEmpty()) { call.reject("No PDF to print."); return; }
         try {
             final File f = new File(getContext().getCacheDir(), "pwc_print.pdf");
@@ -56,7 +64,7 @@ public class PwcPrintPlugin extends Plugin {
                     try {
                         PrintManager pm = (PrintManager) getActivity().getSystemService(Context.PRINT_SERVICE);
                         if (pm == null) { call.reject("This tablet has no print service."); return; }
-                        PrintAttributes at = new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.NA_LETTER).build();
+                        PrintAttributes at = new PrintAttributes.Builder().setMediaSize(size(media)).build();
                         pm.print(name, new PdfAdapter(f, name), at);
                         call.resolve();
                     } catch (Exception e) { call.reject(e.getMessage() == null ? "Print failed." : e.getMessage()); }
