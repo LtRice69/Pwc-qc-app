@@ -187,7 +187,7 @@
   async function qcPdf(o) {
     var L = await lib(), job = o.job, rep = o.rep, S = o.S || { items: {}, pallets: {} }, rgb = L.rgb, co = (job.sheet && job.sheet.co) || {};
     var doc = await L.PDFDocument.create(), F = await doc.embedFont(L.StandardFonts.Helvetica), FB = await doc.embedFont(L.StandardFonts.HelveticaBold), TB = await doc.embedFont(L.StandardFonts.TimesRomanBold);
-    var W = 612, H = 792, M = 36, CW = W - 2 * M, BOT = 44, pg = null, y = 0, multi = (job.loads || 1) > 1;
+    var W = 612, H = 792, O = 36, OW = W - 2 * O, M = 46, CW = W - 2 * M, BOT = 44, pg = null, y = 0, multi = (job.loads || 1) > 1;
     var ink = rgb(0.12, 0.13, 0.15), grey = rgb(0.42, 0.44, 0.47), line = rgb(0.82, 0.82, 0.81), soft = rgb(0.955, 0.95, 0.94), white = rgb(1, 1, 1), brown = rgb(0.48, 0.29, 0.15), green = rgb(0.1, 0.45, 0.23), greenS = rgb(0.9, 0.96, 0.92), red = rgb(0.74, 0.11, 0.09), redS = rgb(0.995, 0.93, 0.92), amber = rgb(0.58, 0.36, 0);
     var wd = function (t, size, font) { return (font || F).widthOfTextAtSize(clean(t), size); };
     var text = function (t, x, yy, size, font, color) { pg.drawText(clean(t), { x: x, y: yy, size: size, font: font || F, color: color || ink }); };
@@ -195,19 +195,22 @@
     var cut = function (t, size, font, max) { t = clean(t); if (wd(t, size, font) <= max) return t; while (t.length > 1 && wd(t + "...", size, font) > max) t = t.slice(0, -1); return t + "..."; };
     var wrap = function (t, font, size, max) { var out = []; clean(t).split("\n").forEach(function (par) { var cur = ""; par.split(/\s+/).forEach(function (w) { var k = cur ? cur + " " + w : w; if (font.widthOfTextAtSize(k, size) > max && cur) { out.push(cur); cur = w; } else cur = k; }); if (cur) out.push(cur); }); return out; };
     var rect = function (x, yy, w, h, fill, edge) { pg.drawRectangle({ x: x, y: yy, width: w, height: h, color: fill, borderColor: edge, borderWidth: edge ? 0.8 : 0 }); };
-    var rule = function (yy, c, th, x1, x2) { pg.drawLine({ start: { x: x1 || M, y: yy }, end: { x: x2 || W - M, y: yy }, thickness: th || 0.6, color: c || line }); };
+    var rule = function (yy, c, th, x1, x2) { pg.drawLine({ start: { x: x1 || O, y: yy }, end: { x: x2 || W - O, y: yy }, thickness: th || 0.6, color: c || line }); };
     /* tick or X, drawn, so it prints on any printer */
     var mark = function (x, yy, good, s) { s = s || 8; var c = good ? green : red, ln = function (a, b, d, e) { pg.drawLine({ start: { x: x + a * s, y: yy + b * s }, end: { x: x + d * s, y: yy + e * s }, thickness: s * 0.19, color: c, lineCap: L.LineCapStyle.Round }); }; if (good) { ln(0.05, 0.42, 0.36, 0.08); ln(0.36, 0.08, 0.95, 0.86); } else { ln(0.12, 0.08, 0.88, 0.84); ln(0.12, 0.84, 0.88, 0.08); } };
     var pill = function (t, xr, yy, kind) { var c = kind === "ok" ? [greenS, green] : kind === "bad" ? [redS, red] : [white, grey], w = wd(t, 8, FB) + 14; rect(xr - w, yy - 4.5, w, 15, c[0], c[1]); text(t, xr - w + 7, yy, 8, FB, c[1]); return xr - w - 6; };
     var imgs = {}, embed = async function (p) { if (!p || !p.data) return null; var k = p.id || p.data.length + p.data.slice(-24); if (imgs[k]) return imgs[k];
       try { var b = Uint8Array.from(atob(p.data.split(",")[1]), function (c) { return c.charCodeAt(0); }); return imgs[k] = /^data:image\/png/.test(p.data) ? await doc.embedPng(b) : await doc.embedJpg(b); } catch (e) { return null; } };
     var nm = String(job.name || ""), at = nm.search(/\s[-\u2013]\s/), cust = at > 0 ? nm.slice(0, at) : "", proj = at > 0 ? nm.slice(at).replace(/^\s[-\u2013]\s/, "") : nm;
-    var page = function () { pg = doc.addPage([W, H]); y = H - 34; if (doc.getPageCount() === 1) return; text("PWC", M, y, 12, TB); text(cut(job.name, 9, FB, 330), M + 40, y + 0.5, 9, FB); right("Quality Control Report", W - M, y + 0.5, 9, F, grey); y -= 9; rule(y, brown, 1.2); y -= 22; };
-    var need = function (h) { if (y - h < BOT) { page(); return true; } return false; };
-    var section = function (t, note, room) { if (!need((room || 60) + 29) && doc.getPageCount() && y < H - 60) y -= 6; text(t, M, y, 12.5, FB); if (note) right(note, W - M, y, 9, F, grey); y -= 7; rule(y, ink, 0.9); y -= 16; };
+    var page = function () { pg = doc.addPage([W, H]); y = H - 34; if (doc.getPageCount() === 1) return; text("PWC", O, y, 12, TB); text(cut(job.name, 9, FB, 330), O + 40, y + 0.5, 9, FB); right("Quality Control Report", W - O, y + 0.5, 9, F, grey); y -= 9; rule(y, brown, 1.2); y -= 22; };
+    /* a box around every section and every pallet: closed at the foot of a page and opened again on the next one */
+    var box = null, band = function (t, more) { rect(O, y - 8, OW, 22, soft); rule(y - 8, ink, 0.8); text(t + (more ? " (continued)" : ""), M, y - 1, 12, FB); }, boxLine = function () { rect(O, y, OW, box.top - y, undefined, ink); };
+    var boxOpen = function (head) { box = { top: y + 14, head: head }; head(); }, boxEnd = function () { if (!box) return; boxLine(); box = null; y -= 26; };
+    var need = function (h) { if (y - h < BOT) { if (box) boxLine(); page(); if (box) { box.top = y + 14; box.head(true); } return true; } return false; };
+    var section = function (t, note, room) { boxEnd(); need((room || 60) + 29); boxOpen(function (more) { band(t, more); if (note && !more) right(note, W - M, y - 0.5, 9, F, grey); y -= 26; }); };
     /* photos in rows, same height, as wide as the picture is, a caption under each: [{p, cap, red}] */
-    var photos = async function (list, h, redraw) { var g = 10, row = [], used = 0;
-      var flush = function () { if (!row.length) return; if (need(h + 16) && redraw) redraw(); var x = M; row.forEach(function (c) { if (c.im) pg.drawImage(c.im, { x: x, y: y - h + (h - c.h) / 2, width: c.w, height: c.h }); else { rect(x, y - h, c.w, h, soft, line); text("sent earlier", x + 8, y - h / 2, 8, F, grey); }
+    var photos = async function (list, h) { var g = 10, row = [], used = 0;
+      var flush = function () { if (!row.length) return; need(h + 22); var x = M; row.forEach(function (c) { if (c.im) pg.drawImage(c.im, { x: x, y: y - h + (h - c.h) / 2, width: c.w, height: c.h }); else { rect(x, y - h, c.w, h, soft, line); text("sent earlier", x + 8, y - h / 2, 8, F, grey); }
           if (c.red) rect(x, y - h, c.w, h, undefined, red); text(cut(c.cap, 8, F, c.w), x, y - h - 10, 8, F, c.red ? red : grey); x += c.w + g; }); y -= h + 22; row = []; used = 0; };
       for (var i = 0; i < list.length; i++) { var im = await embed(list[i].p), w = im ? h * im.width / im.height : h, hh = h; if (w > CW) { hh = h * CW / w; w = CW; } if (used + w > CW + 0.5) flush(); row.push({ im: im, w: w, h: hh, cap: list[i].cap, red: list[i].red }); used += w + g; }
       flush(); };
@@ -217,19 +220,19 @@
 
     /* ---- top of page 1 ---- */
     page(); y = H - 62;
-    text("P W C", M, y, 30, TB); text(co.name || "PREMIER WOODWORKING CONCEPTS, LTD", M, y - 14, 7.5, FB, grey); if (co.address || co.phone) text([co.address, co.phone].filter(Boolean).join("   "), M, y - 25, 7.5, F, grey);
-    right("Quality Control Report", W - M, y + 6, 18, FB); right(when(rep.t), W - M, y - 9, 10, F, grey); y -= 36; rule(y, brown, 2); y -= 20;
-    var q = CW / 12, info = [["CUSTOMER", cust, 0, 3.2], ["PROJECT", proj, 3.3, 5.1], ["QC DONE BY", rep.by, 8.6, 3.3]].filter(function (r) { return r[1]; }), deep = 1;
-    info.forEach(function (r) { text(r[0], M + r[2] * q, y, 7, FB, grey); var ls = wrap(r[1], FB, 12, r[3] * q).slice(0, 2); deep = Math.max(deep, ls.length); ls.forEach(function (l, n) { text(l, M + r[2] * q, y - 15 - n * 14, 12, FB); }); });
+    text("P W C", O, y, 30, TB); text(co.name || "PREMIER WOODWORKING CONCEPTS, LTD", O, y - 14, 7.5, FB, grey); if (co.address || co.phone) text([co.address, co.phone].filter(Boolean).join("   "), O, y - 25, 7.5, F, grey);
+    right("Quality Control Report", W - O, y + 6, 18, FB); right(when(rep.t), W - O, y - 9, 10, F, grey); y -= 36; rule(y, brown, 2); y -= 20;
+    var q = OW / 12, info = [["CUSTOMER", cust, 0, 3.2], ["PROJECT", proj, 3.3, 5.1], ["QC DONE BY", rep.by, 8.6, 3.3]].filter(function (r) { return r[1]; }), deep = 1;
+    info.forEach(function (r) { text(r[0], O + r[2] * q, y, 7, FB, grey); var ls = wrap(r[1], FB, 12, r[3] * q).slice(0, 2); deep = Math.max(deep, ls.length); ls.forEach(function (l, n) { text(l, O + r[2] * q, y - 15 - n * 14, 12, FB); }); });
     y -= 15 + deep * 14 + 6;
     var short = items.filter(function (i) { return i.pass && i.need && i.count !== "" && i.count != null && +i.count < i.need; }).length + (rep.hw ? rep.hw.items.filter(function (x) { return x.val === "Yes" && x.need && x.qty && +x.qty < x.need; }).length : 0);
     var cntT = function (need, got) { return got === "" || got == null ? "" : !need ? "qty " + got : got + " of " + need + (+got > need ? " (" + (got - need) + " extra)" : +got < need ? " (" + (need - got) + " short)" : ""); };
     var gone = (rep.hw ? rep.hw.items : []).concat((rep.loadQ || []).reduce(function (a, l) { return a.concat(l.std || []); }, [])).filter(function (x) { return x.val === "No"; }).length;
     /* result bar */
     var allOk = !fails.length, cabs = items.filter(function (i) { return !isPart(i); }), parts = items.filter(isPart), loaded = pals.filter(function (p) { return p.loaded; }).length;
-    var bw = 168; rect(M, y - 46, CW, 46, soft, line); rect(M, y - 46, bw, 46, items.length ? (allOk ? green : red) : grey);
-    text(!items.length ? "NO ITEMS" : allOk ? "ALL PASSED" : fails.length + " FAILED", M + 14, y - 23, 16, FB, white); text(!items.length ? "in this report" : allOk ? count(items.length, "item") + " checked" + (short ? " · " + short + " short" : "") + (gone ? " · " + gone + " missing" : "") : (items.length - fails.length) + " of " + items.length + " items passed", M + 14, y - 37, 8.5, F, white);
-    [[pals.length, "pallet" + (pals.length === 1 ? "" : "s")], [cabs.length, "cabinet" + (cabs.length === 1 ? "" : "s")], [parts.length, "loose part" + (parts.length === 1 ? "" : "s")], [loaded + " of " + pals.length, "pallets loaded"]].forEach(function (s, n) { var x = M + bw + 16 + n * ((CW - bw - 10) / 4); text(String(s[0]), x, y - 22, 15, FB); text(s[1], x, y - 36, 8.5, F, grey); });
+    var bw = 168; rect(O, y - 46, OW, 46, soft, line); rect(O, y - 46, bw, 46, items.length ? (allOk ? green : red) : grey);
+    text(!items.length ? "NO ITEMS" : allOk ? "ALL PASSED" : fails.length + " FAILED", O + 14, y - 23, 16, FB, white); text(!items.length ? "in this report" : allOk ? count(items.length, "item") + " checked" + (short ? " · " + short + " short" : "") + (gone ? " · " + gone + " missing" : "") : (items.length - fails.length) + " of " + items.length + " items passed", O + 14, y - 37, 8.5, F, white);
+    [[pals.length, "pallet" + (pals.length === 1 ? "" : "s")], [cabs.length, "cabinet" + (cabs.length === 1 ? "" : "s")], [parts.length, "loose part" + (parts.length === 1 ? "" : "s")], [loaded + " of " + pals.length, "pallets loaded"]].forEach(function (s, n) { var x = O + bw + 16 + n * ((OW - bw - 10) / 4); text(String(s[0]), x, y - 22, 15, FB); text(s[1], x, y - 36, 8.5, F, grey); });
     y -= 72;
 
     /* ---- failed first, photos big enough to see the circle ---- */
@@ -238,30 +241,30 @@
         rect(M, y - hh + 10, CW, hh, redS); rect(M, y - hh + 10, 4, hh, red); mark(M + 13, y - 4, false, 9); text(cut(label(it), 12, FB, 330), M + 28, y - 4, 12, FB); right([it.room ? (/^room\b/i.test(it.room) ? "" : "Room ") + it.room : "", it.pallet ? "Pallet " + it.pallet : "", it.recheck && !it.photoOnly ? "Re-check" : ""].filter(Boolean).join("   "), W - M - 10, y - 4, 9, F, grey);
         ls.forEach(function (l, n) { text(l, M + 28, y - 20 - n * 13, 10.5, F, red); }); y -= hh + 2;
         await photos(ph.map(function (p) { return { p: p, cap: p.marked ? "Problem circled" : it.num, red: !!p.marked }; }), 180); y -= 8; }
-      y -= 6; }
+      y += 6; boxEnd(); }
 
     /* ---- pallets ---- */
     var used = {}, list = function (arr) {   /* ticked items: two columns with names, or a tight row of numbers */
-      var plain = arr.every(function (i) { return !i.name && !i.room; }), wide = arr.reduce(function (m, i) { return Math.max(m, wd(i.num, 10.5, FB)); }, 0) + 26, col = plain ? Math.max(1, Math.min(6, Math.floor((CW - 24) / wide))) : 2, cw = (CW - 24) / col;
-      for (var i = 0; i < arr.length; i += col) { need(18); arr.slice(i, i + col).forEach(function (a, n) { var x = M + 12 + n * cw; mark(x, y, a.pass !== false, 8); text(a.num, x + 14, y, 10.5, FB, a.pass === false ? red : ink);
+      var plain = arr.every(function (i) { return !i.name && !i.room; }), wide = arr.reduce(function (m, i) { return Math.max(m, wd(i.num, 10.5, FB)); }, 0) + 26, col = plain ? Math.max(1, Math.min(6, Math.floor((CW) / wide))) : 2, cw = (CW) / col;
+      for (var i = 0; i < arr.length; i += col) { need(18); arr.slice(i, i + col).forEach(function (a, n) { var x = M + n * cw; mark(x, y, a.pass !== false, 8); text(a.num, x + 14, y, 10.5, FB, a.pass === false ? red : ink);
         if (!plain) { var nx = x + 14 + Math.max(36, wd(a.num, 10.5, FB) + 8); var rm = a.room ? (a.name ? " · " : "") + a.room : "", rw = Math.min(wd(rm, 9), 90); rm = cut(rm, 9, F, 90); text(cut(a.name || "", 9, F, x + cw - nx - 8 - rw) + rm, nx, y, 9, F, grey); } }); y -= 16; } };
-    var counted = function (arr) { arr.filter(function (i) { return i.pass && i.need && cntT(i.need, i.count); }).forEach(function (i) { need(14); text(cut(label(i), 9.5, F, 330) + ": counted " + cntT(i.need, i.count), M + 12, y, 9.5, +i.count < i.need ? FB : F, +i.count < i.need ? red : ink); y -= 13; }); };
-    if (pals.length) section("Pallets", "", 130);
+    var counted = function (arr) { arr.filter(function (i) { return i.pass && i.need && cntT(i.need, i.count); }).forEach(function (i) { need(14); text(cut(label(i), 9.5, F, 330) + ": counted " + cntT(i.need, i.count), M, y, 9.5, +i.count < i.need ? FB : F, +i.count < i.need ? red : ink); y -= 13; }); };
+    
     for (var pi = 0; pi < pals.length; pi++) { var pl = pals[pi], on = items.filter(function (i) { return i.pallet === pl.pallet; }); on.forEach(function (i) { used[i.key] = 1; });
       var sp = S.pallets && S.pallets[pl.pallet] || {}, old = (sp.keys || pl.keys || []).filter(function (k) { return !on.some(function (i) { return i.key === k; }); }).map(function (k) { return S.items && S.items[k] ? S.items[k].num : ""; }).filter(Boolean), bad = on.filter(function (i) { return i.pass === false; }).length;
       var ph2 = (pl.photos || []).map(function (p) { return { p: p, cap: "Pallet " + pl.pallet }; }); on.forEach(function (i) { if (i.pass !== false) (i.photos || []).forEach(function (p) { ph2.push({ p: p, cap: label(i) }); }); (i.labelPhoto || []).forEach(function (p) { ph2.push({ p: p, cap: "Label " + i.num }); }); }); (pl.loadPhotos || []).forEach(function (p) { ph2.push({ p: p, cap: "On the truck" }); });
-      var head = function (more) { rect(M, y - 8, CW, 22, soft); text(pl.pallet + (more ? " (continued)" : ""), M + 12, y - 1, 12, FB); if (more) { y -= 26; return; }
-        var x = W - M - 10; x = pill(bad ? bad + " failed" : on.length ? "Passed" : "Loaded only", x, y - 0.5, bad ? "bad" : on.length ? "ok" : ""); x = pill(pl.loaded ? "Loaded" : "Not loaded yet", x, y - 0.5, pl.loaded ? "ok" : ""); right([multi ? "Load " + (pl.load || 1) : "", count(on.length + old.length, "item"), pl.label === true ? "Label wanted" : ""].filter(Boolean).join("   "), x - 4, y, 9, F, grey); y -= 26; };
-      var small = on.every(function (i) { return !i.name && !i.room; }); need(Math.min(420, 30 + Math.ceil(on.length / (small ? 6 : 2)) * 16 + (ph2.length ? 130 : 0))); head();
+      var head = function (more) { band((/pallet/i.test(pl.pallet) ? "" : "Pallet ") + pl.pallet, more); if (more) { y -= 26; return; }
+        var x = W - M; x = pill(bad ? bad + " failed" : on.length ? "Passed" : "Loaded only", x, y - 0.5, bad ? "bad" : on.length ? "ok" : ""); x = pill(pl.loaded ? "Loaded" : "Not loaded yet", x, y - 0.5, pl.loaded ? "ok" : ""); right([multi ? "Load " + (pl.load || 1) : "", count(on.length + old.length, "item"), pl.label === true ? "Label wanted" : ""].filter(Boolean).join("   "), x - 4, y, 9, F, grey); y -= 26; };
+      var small = on.every(function (i) { return !i.name && !i.room; }); need(Math.min(420, 30 + Math.ceil(on.length / (small ? 6 : 2)) * 16 + (ph2.length ? 130 : 0))); boxOpen(head);
       list(on.filter(function (i) { return !isPart(i); })); list(on.filter(isPart));
-      if (old.length) wrap("Checked in an earlier report: " + old.join(", "), F, 9, CW - 24).forEach(function (l) { need(14); text(l, M + 12, y, 9, F, grey); y -= 13; });
+      if (old.length) wrap("Checked in an earlier report: " + old.join(", "), F, 9, CW).forEach(function (l) { need(14); text(l, M, y, 9, F, grey); y -= 13; });
       counted(on);
-      on.filter(function (i) { return i.comment && i.pass !== false; }).forEach(function (i) { wrap(i.num + ": " + i.comment, F, 9.5, CW - 24).forEach(function (l) { need(14); text(l, M + 12, y, 9.5, F); y -= 13; }); });
-      y += 4; await photos(ph2, 94, function () { head(true); }); y -= 12; }
+      on.filter(function (i) { return i.comment && i.pass !== false; }).forEach(function (i) { wrap(i.num + ": " + i.comment, F, 9.5, CW).forEach(function (l) { need(14); text(l, M, y, 9.5, F); y -= 13; }); });
+      y += 4; await photos(ph2, 94); boxEnd(); }
 
     /* ---- checked without a pallet ---- */
     var loose = items.filter(function (i) { return !used[i.key]; });
-    if (loose.length) { section("Checked without a pallet"); list(loose); counted(loose); var lp = []; loose.forEach(function (i) { if (i.pass !== false) (i.photos || []).forEach(function (p) { lp.push({ p: p, cap: label(i) }); }); (i.labelPhoto || []).forEach(function (p) { lp.push({ p: p, cap: "Label " + i.num }); }); }); y += 4; await photos(lp, 94); y -= 12; }
+    if (loose.length) { section("Checked without a pallet"); list(loose); counted(loose); var lp = []; loose.forEach(function (i) { if (i.pass !== false) (i.photos || []).forEach(function (p) { lp.push({ p: p, cap: label(i) }); }); (i.labelPhoto || []).forEach(function (p) { lp.push({ p: p, cap: "Label " + i.num }); }); }); y += 4; await photos(lp, 94); }
 
     /* ---- yes / no answers in two columns ---- */
     var answers = function (rows) { var cw = (CW - 20) / 2, half = Math.ceil(rows.length / 2);
@@ -271,19 +274,19 @@
       if (hw.items.length) answers(hw.items.map(function (x) { return [x.name, x.val, [cntT(x.need, x.qty), x.keyNo ? "key # " + x.keyNo : ""].filter(Boolean).join(", "), x.val === "Yes" && x.need && x.qty && +x.qty < x.need]; }));
       [["Special order part", sx.text], ["Note", hw.note]].forEach(function (r) { if (!r[1]) return; wrap(r[0] + ": " + r[1], F, 9.5, CW - 8).forEach(function (l) { need(14); text(l, M + 4, y, 9.5, F); y -= 13; }); });
       hw.items.forEach(function (x) { (x.photos || []).forEach(function (p) { hp.push({ p: p, cap: x.name }); }); }); (sx.photos || []).forEach(function (p) { hp.push({ p: p, cap: "Special order" }); }); (hw.extraPhotos || []).forEach(function (p) { hp.push({ p: p, cap: "Hardware" }); }); (hw.loadedPhotos || []).forEach(function (p) { hp.push({ p: p, cap: "On the truck" }); });
-      await photos(hp, 94); y -= 10; }
+      await photos(hp, 94); }
     for (var qi = 0; qi < (rep.loadQ || []).length; qi++) { var lq = rep.loadQ[qi], std = lq.std || [], sp2 = []; if (!std.length) continue; section("Standard hardware" + (multi ? " - Load " + lq.load : ""), std.some(function (x) { return x.val === "No"; }) ? "Something is missing" : "", 90);
-      answers(std.map(function (x) { return [x.name, x.val, x.keyNo ? (/key/i.test(x.name) ? "key # " : "") + x.keyNo : ""]; })); std.forEach(function (x) { (x.photos || []).forEach(function (p) { sp2.push({ p: p, cap: x.name }); }); }); await photos(sp2, 94); y -= 6; }
+      answers(std.map(function (x) { return [x.name, x.val, x.keyNo ? (/key/i.test(x.name) ? "key # " : "") + x.keyNo : ""]; })); std.forEach(function (x) { (x.photos || []).forEach(function (p) { sp2.push({ p: p, cap: x.name }); }); }); await photos(sp2, 94); }
     if ((rep.loadQ || []).length) { section("Load checks"); var lr = [], lph = []; rep.loadQ.forEach(function (l) { var pre = multi ? "Load " + l.load + ": " : ""; lr.push([pre + "Hanging cleat / toe kick", l.cleat], [pre + "Installation print", l.print]); (l.printPhoto || []).forEach(function (p) { lph.push({ p: p, cap: pre + "Installation print" }); }); });
-      answers(multi ? lr.filter(function (r, i) { return i % 2 === 0; }).concat(lr.filter(function (r, i) { return i % 2; })) : lr); await photos(lph, 94); y -= 2; }
+      answers(multi ? lr.filter(function (r, i) { return i % 2 === 0; }).concat(lr.filter(function (r, i) { return i % 2; })) : lr); await photos(lph, 94); }
 
     /* ---- sign off, always in one piece ---- */
-    section("Sign off", "", 86); var sg = rep.sig ? await embed({ id: "sig", data: rep.sig }) : null, lw = CW * 0.52, ly = y;
+    section("Sign off", "", 100); var sg = rep.sig ? await embed({ id: "sig", data: rep.sig }) : null, lw = CW * 0.52, ly = y;
     wrap("I acknowledge that I have reviewed and inspected the product/work for quality assurance. All necessary checks have been completed, and any discrepancies have been addressed accordingly.", F, 9.5, lw - 20).forEach(function (l) { text(l, M, ly, 9.5, F); ly -= 13; });
     text("QC done by", M, ly - 10, 8, FB, grey); text(rep.by, M, ly - 25, 13, FB); text("Date", M + 110, ly - 10, 8, FB, grey); text(when(rep.t), M + 110, ly - 25, 11, F);
-    var sxx = M + lw, sw = CW - lw, sh = 76; if (sg) { var k2 = Math.min((sw - 10) / sg.width, sh / sg.height); pg.drawImage(sg, { x: sxx + (sw - sg.width * k2) / 2, y: y + 8 - sh, width: sg.width * k2, height: sg.height * k2 }); } rule(y + 4 - sh, ink, 0.9, sxx, W - M); text("Signature", sxx, y - 8 - sh, 8, FB, grey);
+    var sxx = M + lw, sw = CW - lw, sh = 76; if (sg) { var k2 = Math.min((sw - 10) / sg.width, sh / sg.height); pg.drawImage(sg, { x: sxx + (sw - sg.width * k2) / 2, y: y + 8 - sh, width: sg.width * k2, height: sg.height * k2 }); } rule(y + 4 - sh, ink, 0.9, sxx, W - M); text("Signature", sxx, y - 8 - sh, 8, FB, grey); y -= 20 + sh; boxEnd();
 
-    var ps = doc.getPages(); ps.forEach(function (p, i) { pg = p; rule(34, line, 0.5); text("QC report   " + cut(job.name, 7.5, F, 300) + "   " + when(rep.t) + "   " + rep.by, M, 22, 7.5, F, grey); right("Page " + (i + 1) + " of " + ps.length, W - M, 22, 7.5, F, grey); });
+    var ps = doc.getPages(); ps.forEach(function (p, i) { pg = p; rule(34, line, 0.5); text("QC report   " + cut(job.name, 7.5, F, 300) + "   " + when(rep.t) + "   " + rep.by, O, 22, 7.5, F, grey); right("Page " + (i + 1) + " of " + ps.length, W - O, 22, 7.5, F, grey); });
     return doc.save();
   }
 
@@ -293,8 +296,13 @@
     return out;
   }
   /* pallet label, same look as the office's: size "4x6" = Zebra upright, "dymo" = 4 x 2-1/8 */
-  async function label(o) {
-    var L = await lib(), doc = await L.PDFDocument.create(), up = o.size !== "dymo", W = 288, H = up ? 432 : 153, FB = await doc.embedFont(L.StandardFonts.HelveticaBold), F = await doc.embedFont(L.StandardFonts.Helvetica), T = await doc.embedFont(L.StandardFonts.TimesRoman), pg = doc.addPage([W, H]), K = L.rgb(0, 0, 0);
+  async function label(o) { return labels({ job: o.job, size: o.size, pallets: [{ pallet: o.pallet, load: o.load }] }); }
+  async function labels(o) {   /* one page for each pallet */
+    var L = await lib(), doc = await L.PDFDocument.create(); for (var i = 0; i < o.pallets.length; i++) await labelPage(L, doc, { job: o.job, size: o.size, pallet: o.pallets[i].pallet, load: o.pallets[i].load });
+    return { name: "Pallet label" + (o.pallets.length > 1 ? "s " + safe(o.job) : " " + safe(o.job) + " " + safe(o.pallets[0].pallet)) + ".pdf", bytes: await doc.save() };
+  }
+  async function labelPage(L, doc, o) {
+    var up = o.size !== "dymo", W = 288, H = up ? 432 : 153, FB = await doc.embedFont(L.StandardFonts.HelveticaBold), F = await doc.embedFont(L.StandardFonts.Helvetica), T = await doc.embedFont(L.StandardFonts.TimesRoman), pg = doc.addPage([W, H]), K = L.rgb(0, 0, 0);
     var fit = function (t, f, s, mw) { while (s > 6 && f.widthOfTextAtSize(t, s) > mw) s -= 0.5; return s; }, put = function (t, x, y, s, f) { pg.drawText(t, { x: x, y: y, size: s, font: f, color: K }); };
     var mid = function (t, l, r, y, s, f) { s = fit(t, f, s, r - l); put(t, l + (r - l - f.widthOfTextAtSize(t, s)) / 2, y, s, f); }, rule = function (l, y, r, w) { pg.drawLine({ start: { x: l, y: y }, end: { x: r, y: y }, thickness: w, color: K }); };
     var job = clean(o.job), pal = clean(o.pallet), load = "LOAD " + (o.load || 1), d = new Date(), dt = (d.getMonth() + 1) + "/" + d.getDate() + "/" + d.getFullYear();
@@ -306,7 +314,6 @@
       [["P W C", T, 46, 46], ["PREMIER WOODWORKING", T, 9, 60], ["CONCEPTS, LTD", T, 9, 72], ["815-334-0888", FB, 7.5, 84]].forEach(function (a) { var s = fit(a[0], a[1], a[2], H - 26); pg.drawText(a[0], { x: a[3], y: (H - a[1].widthOfTextAtSize(a[0], s)) / 2, size: s, font: a[1], rotate: L.degrees(90), color: K }); });
       pg.drawLine({ start: { x: 89, y: 12 }, end: { x: 89, y: H - 12 }, thickness: 0.8, color: K }); mid(job, 96, 274, H - 30, 15, FB); rule(96, H - 38, 274, 1.2); put("PALLET", 96, H - 54, 9, FB); mid(pal, 96, 274, 44, 54, FB); rule(96, 34, 274, 1.2); put(load, 96, 16, 14, FB); put(dt, 274 - F.widthOfTextAtSize(dt, 9), 18, 9, F);
     }
-    return { name: "Pallet label " + safe(o.job) + " " + safe(o.pallet) + ".pdf", bytes: await doc.save() };
   }
-  window.PWCQCDocs = { make: make, label: label, stamp: stamp, safe: safe };
+  window.PWCQCDocs = { make: make, label: label, labels: labels, stamp: stamp, safe: safe };
 })();
