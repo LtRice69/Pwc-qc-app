@@ -176,6 +176,7 @@ const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const fmtT = t => { const d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate() + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const roomT = r => /^room\b/i.test(r || "") ? r : "Room " + (r || "-");   // "Room 201" is not shown as "Room Room 201"
 const STD_HW = ["Grommet", "Brackets", "Shelf Clip", "Extra Key", "Alum. Counter Support", "Screw For Alum Angle To Counter-Top", "Extra Feet", "Leg Adjustment Tool", "Extra Toe Clip", "Biscuit Joint", "Field Seam Kit", "Aluminum Angle"];
 
 /* ---------- storage: IndexedDB (falls back to memory) ---------- */
@@ -668,7 +669,7 @@ function scrPalPick(app) {
   const free = itemsOf(j).filter(it => !palletOf(it.id, S) && (!multi || ST.allLoads || (it.load || 1) === ST.load) && !itemState(it, S).done);
   const q = norm(ST.search); const shown = free.filter(it => !q || norm(it.num + " " + it.room + " " + it.name).includes(q));
   const group = (title, arr) => { if (!arr.length) return ""; const rooms = []; for (const it of arr) { let r = rooms.find(x => x.room === it.room); if (!r) rooms.push(r = { room: it.room, items: [] }); r.items.push(it); }
-    return `<div class="room" style="background:var(--accent-soft);color:var(--accent)">${title}</div>` + rooms.map(r => `<div class="room" style="align-items:center"><span>Room ${esc(r.room || "-")}</span><button type="button" class="btn small" data-all="${esc(r.items.map(i => i.id).join("\n"))}">${r.items.every(i => sel.has(i.id)) ? "Untick room" : "Tick whole room"}</button></div>` + r.items.map(it => `<label class="li"><input type="checkbox" data-sel="${esc(it.id)}" ${sel.has(it.id) ? "checked" : ""} style="width:24px;height:24px;flex:none"><span class="tag" style="min-width:52px">${esc(it.num)}</span><span class="t"><b>${esc(it.name)}</b><span>${(it.qty || 1) > 1 ? `Qty ${it.qty}` : ""}${it.manual ? " added by hand" : ""}</span></span></label>`).join("")).join(""); };
+    return `<div class="room" style="background:var(--accent-soft);color:var(--accent)">${title}</div>` + rooms.map(r => `<div class="room" style="align-items:center"><span>${esc(roomT(r.room))}</span><button type="button" class="btn small" data-all="${esc(r.items.map(i => i.id).join("\n"))}">${r.items.every(i => sel.has(i.id)) ? "Untick room" : "Tick whole room"}</button></div>` + r.items.map(it => `<label class="li"><input type="checkbox" data-sel="${esc(it.id)}" ${sel.has(it.id) ? "checked" : ""} style="width:24px;height:24px;flex:none"><span class="tag" style="min-width:52px">${esc(it.num)}</span><span class="t"><b>${esc(it.name)}</b><span>${(it.qty || 1) > 1 ? `Qty ${it.qty}` : ""}${it.manual ? " added by hand" : ""}</span></span></label>`).join("")).join(""); };
   app.innerHTML = `<h1>${esc(ST.pallet)} · what's on it?</h1><div class="sub">Tap everything on this pallet - they all count as passed. Shows only items not on a pallet yet${multi ? `, Load ${ST.load}` : ""}.</div>
     <label class="f" for="ppQ">Find</label><input type="search" id="ppQ" placeholder="Cabinet #, part # or room" value="${esc(ST.search)}">
     ${multi ? `<label class="sub" style="display:inline-flex;gap:6px;align-items:center;min-height:44px"><input type="checkbox" id="allL" ${ST.allLoads ? "checked" : ""}> Show all loads</label>` : ""}
@@ -715,7 +716,7 @@ function scrItem(app) {
   const inRun = !!ST.queue; const pos = inRun ? `${ST.runTotal - ST.queue.length} of ${ST.runTotal}` : "";
   const pals = sortP(Object.keys(S.pallets));
   app.innerHTML = `<div class="row"><h1 class="grow">${isCab ? "Cabinet" : "Part"} <span class="tag" style="font-size:20px">${esc(F.num)}</span></h1>${pos ? `<span class="pill acc">${pos}</span>` : ""}</div>
-    <div class="sub">${esc(F.name || "")}${F.room ? " · Room " + esc(F.room) : ""}${(j.loads || 1) > 1 ? " · Load " + F.load : ""}${F.manual ? " · added by hand" : ""}</div>
+    <div class="sub">${esc(F.name || "")}${F.room ? " · " + esc(roomT(F.room)) : ""}${(j.loads || 1) > 1 ? " · Load " + F.load : ""}${F.manual ? " · added by hand" : ""}</div>
     ${F.recheck ? `<div class="banner bad">Re-check: this failed before. If it passes now, the report shows "Re-checked, passed".</div>` : ""}
     <label class="f">Pallet</label>${inRun ? `<div class="chips"><span class="chip on">${esc(F.pallet)}</span></div>` : `<div class="chips">${pals.map(p => `<button class="chip ${F.pallet === p ? "on" : ""}" data-pal="${esc(p)}">${esc(p)}</button>`).join("")}<button class="chip" id="newPalI">+ New pallet</button></div>`}
     <label class="f">Pass QC</label>${seg("pass", F.pass === true ? "Yes" : F.pass === false ? "No" : "", ["Yes", "No"], { Yes: "yes", No: "no" })}
@@ -762,7 +763,7 @@ function scrPick(app) {
     <label class="f" for="pkQ">Find</label><input type="search" id="pkQ" placeholder="Cabinet #, part # or room" value="${esc(ST.search)}">
     <div class="row" style="margin-top:10px"><div class="seg" role="group"><button class="${ST.filter === "todo" ? "on" : ""}" data-f="todo">Not done (${n.todo})</button><button class="${ST.filter === "bad" ? "on" : ""}" data-f="bad">Failed (${n.bad})</button><button class="${ST.filter === "all" ? "on" : ""}" data-f="all">All (${n.all})</button></div>
       ${multi ? `<label class="sub" style="display:inline-flex;gap:6px;align-items:center;min-height:44px"><input type="checkbox" id="allL" ${ST.allLoads ? "checked" : ""}> Show all loads</label>` : ""}</div>
-    <div class="list" style="margin-top:10px">${rooms.map(r => `<div class="room"><span>Room ${esc(r.room || "-")}</span></div>` + r.items.map(it => { const s = st(it); const pl = palletOf(it.id, S);
+    <div class="list" style="margin-top:10px">${rooms.map(r => `<div class="room"><span>${esc(roomT(r.room))}</span></div>` + r.items.map(it => { const s = st(it); const pl = palletOf(it.id, S);
       return `<button class="li" data-it="${esc(it.id)}"><span class="mark ${s.cls}">${s.mark}</span><span class="tag" style="min-width:52px">${esc(it.num)}</span><span class="t"><b>${esc(it.name)}</b><span>${it.kind === "part" ? "Part · " : ""}${pl ? esc(pl) + " · " : ""}${s.failed ? `Failed ${fmtT(s.s.last.t)} ${esc(s.s.last.by)} - "${esc(s.s.last.comment || "")}"` : s.done ? `${s.rechecked ? "Re-checked, passed" : "Passed"} ${fmtT(s.s.last.t)} ${esc(s.s.last.by)}` : ""}</span></span><span class="pill ${s.cls === "bad" ? "bad" : s.cls === "ok" ? (s.loaded ? "info" : "ok") : s.cls === "warn" ? "warn" : ""}">${esc(s.label)}</span></button>`; }).join("")).join("")
       || `<div class="li mute" style="cursor:default">Nothing here.</div>`}</div>${bottomBack()}`;
   $("pkQ").oninput = e => { ST.search = e.target.value; const pos = e.target.selectionStart; scrPick(app); const x = $("pkQ"); x.focus(); x.setSelectionRange(pos, pos); };
