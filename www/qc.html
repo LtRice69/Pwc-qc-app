@@ -352,7 +352,7 @@ async function makeDocs(j, rep) {
   if (!window.PWCQCDocs) return null;
   const S = statusFrom((ST.reps[j.name] || []).concat(ST.outbox.filter(r => r.job === j.name), [rep]));
   const m = await PWCQCDocs.make({ job: j, rep, S });
-  const D = { id: rep.id, job: j.name, by: rep.by, t: rep.t, files: [{ kind: "qc", name: m.qc.name, b64: toB64(m.qc.bytes) }].concat(m.list ? [{ kind: "list", name: m.list.name, b64: toB64(m.list.bytes) }] : []), saved: "" };
+  const D = { id: rep.id, job: j.name, by: rep.by, t: rep.t, files: [{ kind: "qc", name: m.qc.name, b64: toB64(m.qc.bytes) }].concat(m.list ? [{ kind: "list", name: m.list.name, b64: toB64(m.list.bytes) }] : []), saved: "", pallets: (rep.pallets || []).map(p => ({ pallet: p.pallet, load: p.load || 1, label: p.label === true })) };
   ST.docs = ST.docs.filter(x => x.id !== D.id).concat([D]).slice(-8); await saveDocs(); return D;
 }
 /* the app: into Download/PWC QC/<job> on the tablet. Browser / iPhone: nothing automatic (the buttons on the Sent screen save or share). */
@@ -366,6 +366,17 @@ async function labelSheet(jobName, pallet, load, printed) {
     $("lsGo").onclick = async () => { $("lsGo").disabled = true;
       try { const r = await PWCQCDocs.label({ job: jobName, pallet, load, size }); await printDoc({ name: r.name, b64: toB64(r.bytes), media: size }); } catch (e) { toast("Couldn't make the label: " + (e.message || e), 5000); $("lsGo").disabled = false; return; }
       sh.remove(); sheet(`<h2 style="margin-top:0">Did the label print?</h2><p class="sub">Yes = the office won't print it again.</p><div class="row"><button class="btn primary" id="lsYes">Yes, it printed</button><button class="btn" data-close>No</button></div>`, s2 => { $("lsYes").onclick = () => { s2.remove(); printed(); }; }); }; });
+}
+/* after Send: the labels of this report's pallets, all in one print */
+function sentPallets(D) { const r = D.pallets ? D : ST.outbox.find(x => x.id === D.id) || (ST.reps[D.job] || []).find(x => x.id === D.id); return (r && r.pallets || []).map(p => ({ pallet: p.pallet, load: p.load || 1, label: p.label === true })); }
+async function labelsSheet(D) {
+  const all = sentPallets(D); let size = (await Store.get("lblSize")) || "4x6"; const N = { "4x6": "4 x 6 (Zebra)", dymo: "4 x 2-1/8 (DYMO)" }, on = new Set(all.map(p => p.pallet));
+  sheet(`<h2 style="margin-top:0">Print pallet labels</h2>${all.length > 1 ? `<label class="f">Pallets (tap to leave one out)</label><div class="chips">${all.map(p => `<button class="chip on" data-lp="${esc(p.pallet)}" aria-pressed="true">${esc(p.pallet)}</button>`).join("")}</div>` : ""}<label class="f">Label size</label>${seg("lsz", N[size], Object.values(N))}<div class="sub" style="margin-top:8px">${nativeQC() ? "The print screen opens. Tap the printer name at the top and pick the label printer." : "The labels open as a PDF. Print them from there."}</div>${all.some(p => p.label) ? `<div class="sub" style="margin-top:6px">The office was asked to print ${all.filter(p => p.label).map(p => esc(p.pallet)).join(", ")}. Tell them if you print it here.</div>` : ""}<div class="row" style="margin-top:14px"><button class="btn primary" id="lsGo"></button><button class="btn" data-close>Cancel</button></div>`, sh => {
+    const paint = () => { $("lsGo").textContent = `🖨 Print ${plural(on.size, "label")}`; $("lsGo").disabled = !on.size; }; paint();
+    wireSeg(sh, "lsz", v => { size = Object.keys(N).find(k => N[k] === v); Store.set("lblSize", size); sh.querySelectorAll('[data-seg="lsz"] button').forEach(b => b.classList.toggle("on", b.dataset.v === v)); });
+    sh.querySelectorAll("[data-lp]").forEach(b => b.onclick = () => { const k = b.dataset.lp, y = !on.has(k); y ? on.add(k) : on.delete(k); b.classList.toggle("on", y); b.setAttribute("aria-pressed", y); paint(); });
+    $("lsGo").onclick = async () => { $("lsGo").disabled = true; const pick = all.filter(p => on.has(p.pallet));
+      try { const r = await PWCQCDocs.labels({ job: D.job, pallets: pick, size }); await printDoc({ name: r.name, b64: toB64(r.bytes), media: size }); sh.remove(); } catch (e) { toast("Couldn't make the labels: " + (e.message || e), 5000); paint(); } }; });
 }
 async function printDoc(f) {
   const P = nativeQC();
@@ -856,10 +867,11 @@ function scrSent(app) {
       <div class="${waiting ? "warn" : up ? "ok" : "sub"}" style="margin-top:6px">${busy ? "You can print now. The report keeps sending." : waiting ? "They go to the office with the report when Wi-Fi is back." : up ? `✔ ${up === D.files.length ? (up === 2 ? "Both PDFs" : "The PDF") : up + " of " + D.files.length + " PDFs"} went to the office with the report.` : "The report went to the office. The office PC makes the QC PDF when it files the report."}</div></div>
     ${list ? `<button class="btn primary big" id="prList">🖨 Print checked-off Shipping Check List</button>` : ""}
     <button class="btn ${list ? "" : "primary"} big" id="prQc" style="margin-top:10px">🖨 Print QC report</button>
+    ${sentPallets(D).length ? `<button class="btn big" id="prLbl" style="margin-top:10px">🏷 Print pallet label${sentPallets(D).length > 1 ? `s (${sentPallets(D).length})` : ": " + esc(sentPallets(D)[0].pallet)}</button>` : ""}
     <div class="sub" style="margin-top:6px">${nat ? "Print opens the tablet's print screen. It looks for printers on the Wi-Fi by itself: tap the printer name at the top, then <b>All printers</b> to see every printer it found." : "Print opens the PDF so you can print it from this device."} <a href="#" id="prHelp">Printer not listed?</a></div>
     <div class="row" style="margin-top:14px">${D.files.map((f, i) => `<button class="btn" data-dl="${i}">${nat ? "Save again" : "Save"}: ${f.kind === "list" ? "Check List PDF" : "QC report PDF"}</button>`).join("")}</div>
     <button class="btn big" id="sentDone" style="margin-top:16px">Done</button>`;
-  if (list) $("prList").onclick = () => printDoc(list); $("prQc").onclick = () => printDoc(qc);
+  if (list) $("prList").onclick = () => printDoc(list); $("prQc").onclick = () => printDoc(qc); if ($("prLbl")) $("prLbl").onclick = () => labelsSheet(D);
   app.querySelectorAll("[data-dl]").forEach(b => b.onclick = async () => { const f = D.files[+b.dataset.dl]; if (nat) { const ok = await saveDocsToTablet(D); toast(ok ? "Saved: " + D.saved : "Couldn't save on this tablet: " + (D.saveErr || ""), 4000); render(); } else downloadDoc(f); });
   $("prHelp").onclick = e => { e.preventDefault(); sheet(`<h2 style="margin-top:0">Printer not listed?</h2><ol style="padding-left:20px;line-height:1.6;margin:0"><li>The tablet and the printer must be on the <b>same Wi-Fi</b>.</li><li>On the print screen tap the printer name at the top, then <b>All printers</b>. The tablet searches the Wi-Fi and lists what it finds.</li><li>Still empty? Tap <b>Add printer</b> and turn on <b>Default Print Service</b> (Samsung, Android) or <b>Mopria Print Service</b>. Fire tablets: Settings, Connected Devices or Printing.</li><li>Some printers need the maker's own print app (HP, Brother, Canon, Epson) from the app store.</li></ol><div class="row" style="margin-top:14px"><button class="btn primary" data-close>OK</button></div>`); };
   $("sentDone").onclick = () => { ST.sent = null; go("jobs", true); };
