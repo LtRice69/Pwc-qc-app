@@ -154,3 +154,23 @@ select.btn{appearance:none;-webkit-appearance:none;text-align:center}
 .chip.on{background:#1d3a2b;color:#7fe0ad}
 .drc,.rt{padding:14px}.drc .nm,.rt .nm{font-weight:800;font-size:16px}.drc .meta{font-size:13px;color:var(--mut);margin-top:3px}
 .dlv .acts{flex-wrap:wrap}
+/* tablets: use the whole screen, bigger text in the schedule */
+@media (min-width:760px){
+  #app{max-width:none}
+  #top,#view{padding-left:22px;padding-right:22px}#view>*{flex:none}
+  h1{font-size:30px}.sub,.sec,.sec span:last-child{font-size:15px}
+  .seg button,.btn{font-size:17px}
+  #tabs button{font-size:14px}
+  .days button .d1{font-size:14px}.days button .d2{font-size:21px}
+  .wk .wh,.wk .wr{grid-template-columns:110px repeat(var(--n),minmax(90px,1fr));gap:6px}
+  .wk .wh span{font-size:16px}.wk .who{font-size:16px;gap:8px}.wk .who i{width:32px;height:32px;border-radius:16px;font-size:15px}
+  .wk .blk{font-size:16px;padding:8px 10px;min-height:46px}.wk .off{font-size:15px}
+  .mon{gap:6px}.mon b{font-size:15px}.mon button,.mon .blank{min-height:78px}.mon button{font-size:19px}.mon button small{font-size:14px}
+  .task .tm{width:74px;font-size:15px}.task .tt{font-size:19px}.task .tj{font-size:16px}
+  .now .t{font-size:36px}.now .j{font-size:18px}.now .m,.now .note{font-size:16px}
+  .pill,.chip{font-size:14px}.banner{font-size:16px}.banner b{font-size:18px}
+  .dlv .when{width:90px}.dlv .when b{font-size:14px}.dlv .when span{font-size:22px}.dlv .nm,.drc .nm,.rt .nm{font-size:20px}.dlv .meta,.drc .meta{font-size:16px}
+  .dlv .acts .btn{font-size:16px}.lnk{font-size:15px}.steps .sl{font-size:14px}
+  .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.tile b{font-size:20px}.tile small{font-size:14px}
+  .sh{max-width:720px}.hint,.err{font-size:15px}
+}
