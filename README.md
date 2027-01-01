@@ -31,4 +31,4 @@ Works on Samsung Galaxy and Amazon Fire tablets (no Google Play needed - you ins
 I send new files > upload them to the repo (replace) > GitHub builds a new Release.
 Tablets show **Update available** next time the app opens > Download update > Install. Reports waiting to send are kept.
 
-Keystore: `keystore/pwc-qc.jks` signs every build the same way so updates install over the old app. Keep it - if it's lost, tablets must uninstall and reinstall.
+Signing key: not in this repo. The build reads it from the Actions secrets `PWC_KEYSTORE_B64`, `PWC_KS_PASS` and `PWC_KEY_PASS` (key alias `pwcqc`). Keep a copy of the key file and its passwords somewhere safe: if they are lost, tablets must uninstall and reinstall. The old key that used to be in `keystore/` was public and is no longer used.
