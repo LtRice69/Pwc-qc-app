@@ -56,7 +56,8 @@
     var box = function (cx, cy, v) { var s = 13, x = cx - 6.5, yy = cy - 6.5; pg.drawRectangle({ x: x, y: yy, width: s, height: s, borderColor: black, borderWidth: 1.2, color: rgb(1, 1, 1) });
       if (v === "yes") { line(x + 2.6, yy + 6.6, x + 5.4, yy + 3, 1.8); line(x + 5.4, yy + 3, x + 10.6, yy + 10.4, 1.8); }
       if (v === "no") { line(x + 3, yy + 3, x + 10, yy + 10, 1.8, red); line(x + 3, yy + 10, x + 10, yy + 3, 1.8, red); } };
-    var st = function (id) { var s = S.items[id], last = s && s.last; return { s: s, last: last, pass: !!(last && last.pass), fail: !!(last && !last.pass), loaded: !!(s && s.loaded) }; };
+    var phN = {}; (rep.items || []).forEach(function (it) { var n = (it.photos || []).length + (it.labelPhoto || []).length; if (n) phN[it.key] = n; });
+    var st = function (id) { var s = S.items[id], last = s && s.last; return { s: s, last: last, pass: !!(last && last.pass), fail: !!(last && !last.pass), loaded: !!(s && s.loaded), extra: phN[id] ? (phN[id] > 1 ? phN[id] + " photos" : "photo") : "" }; };
     var rows = (job.cabinets || []).concat(job.parts || []);
     var pcs = (job.parts || []).reduce(function (a, r) { return a + (r.qty || 1); }, 0), cabN = (job.cabinets || []).reduce(function (a, r) { return a + (r.qty || 1); }, 0);
     var roomsOf = function (list) { var out = [], cur = null; list.forEach(function (c) { var k = (multi ? "Load " + (c.load || 1) + " · " : "") + "Room: " + (c.room || "-"); if (!cur || cur.k !== k) { cur = { k: k, items: [] }; out.push(cur); } cur.items.push(c); }); return out; };
@@ -139,7 +140,7 @@
     var hwAns = {}; if (hwRep) hwRep.items.forEach(function (x) { hwAns[nm(x.name)] = x; });
     newPage("first");
     section("HARDWARE", hwRows, hwRows.length + " line" + (hwRows.length === 1 ? "" : "s") + (hwRep ? " · checked in this report" : hwBy ? " · checked earlier by " + hwBy : " · not checked yet"), function (r) { var a = hwAns[r.key] || hwAns[nm(r.part)], v = a ? a.val : "";
-      return { pass: v === "Yes", fail: v === "No", na: v === "N/A", loaded: !!(hwRep && hwRep.loaded === true && v === "Yes"), by: v ? rep.by : "", why: "missing", extra: a ? [a.qty ? "qty " + a.qty : "", a.keyNo ? "key # " + a.keyNo : ""].filter(Boolean).join(" ") : "" }; });
+      return { pass: v === "Yes", fail: v === "No", na: v === "N/A", loaded: !!(hwRep && hwRep.loaded === true && v === "Yes"), by: v ? rep.by : "", why: "missing", extra: a ? [a.qty ? "qty " + a.qty : "", a.keyNo ? "key # " + a.keyNo : "", (a.photos || []).length ? "photo" : ""].filter(Boolean).join(" ") : "" }; });
     var loose = (job.parts || []).map(function (r) { return { id: r.id, part: r.num, room: (multi ? "L" + (r.load || 1) + " " : "") + (r.room || ""), size: r.name || "", qty: r.qty || 1 }; });
     section("LOOSE PARTS", loose, loose.length + " line" + (loose.length === 1 ? "" : "s") + (pcs ? " · " + pcs + " pieces" : ""), function (r) { return st(r.id); });
     var cabs = job.cabinets || [];
@@ -168,44 +169,87 @@
     return doc.save();
   }
 
-  /* ---------- 2. QC report ---------- */
+  /* ---------- 2. QC report ----------
+     Laid out like the shop's own QC report form: a logo / company box on every page, Customer Name | Project Name,
+     then boxes of rows with the answer on the left and its photos on the right:
+     one block per pallet (Cabinet Number, Pass QC, Comment | Pallet Number, loaded photo | Quality Check Photo),
+     one per loose part (Part Number, Part Label Photo ...), the hardware rows, Hanging Cleat/Toe Kick, Installation Print,
+     Quality Control Done By + the hand-drawn initial, and the SIGN OFF page. */
   async function qcPdf(o) {
-    var L = await lib(), job = o.job, rep = o.rep, S = o.S || { items: {}, pallets: {} };
-    var doc = await L.PDFDocument.create(), F = await doc.embedFont(L.StandardFonts.Helvetica), FB = await doc.embedFont(L.StandardFonts.HelveticaBold);
-    var w = new Writer(L, doc, F, FB, "QC report - " + job.name + " - " + rep.by + " " + when(rep.t)), M = w.M, W = w.W, red = w.rgb(0.72, 0.1, 0.1), grn = w.rgb(0.05, 0.42, 0.18), gry = w.rgb(0.42, 0.42, 0.42);
-    var items = rep.items || [], fails = items.filter(function (i) { return i.pass === false; }), pics = [];
-    var pic = function (list, cap) { (list || []).forEach(function (p) { if (p && p.data && /^data:image\/jpe?g/.test(p.data)) pics.push({ data: p.data, cap: cap }); }); };
-    w.text("P W C", M, 22, true); w.text("QUALITY CONTROL REPORT", M + 90, 14, true); w.y -= 26;
-    w.text("Project: " + w.fit(job.name, W - 2 * M - 60, 12, true), M, 12, true); w.y -= 16;
-    w.text("Date: " + when(rep.t) + "      QC by: " + rep.by + "      Report: " + rep.id, M, 9.5); w.y -= 15;
-    w.text((rep.pallets || []).length + " pallet(s),  " + items.length + " item(s),  " + fails.length + " failed", M, 10, true, fails.length ? red : grn); w.y -= 20;
-    var line = function (it) { var note = it.comment ? clean(it.comment) : ""; w.need(note ? 28 : 16); w.rule(); w.box(M + 2, it.pass ? "yes" : "no"); w.text(w.fit(it.num || "", 50, 10, true), M + 18, 10, true); w.text(w.fit(it.name || "", 230, 9.5), M + 72, 9.5); w.text(w.fit(it.room || "", 120, 9), M + 310, 9, false, gry); w.text(it.pass ? "PASS" : "FAIL", W - M - 34, 9.5, true, it.pass ? grn : red); w.y -= 14;
-      if (note) { w.para((it.pass ? "Note: " : "Failed: ") + note, M + 72, 8.5, W - M - (M + 72), it.pass ? gry : red); w.y -= 1; } pic(it.photos, (it.num || "") + " " + (it.name || "")); pic(it.labelPhoto, (it.num || "") + " label"); };
-    var used = {};
-    (rep.pallets || []).forEach(function (pl) { var sp = S.pallets && S.pallets[pl.pallet] || {};
-      w.bar("Pallet " + pl.pallet + ((job.loads || 1) > 1 ? "   Load " + (pl.load || 1) : ""), (pl.loaded ? "Loaded on the truck" : "Not loaded yet") + "   label: " + (pl.label ? "yes" : pl.label === false ? "no" : "-"));
-      items.filter(function (it) { return it.pallet === pl.pallet; }).forEach(function (it) { used[it.key] = 1; line(it); });
-      var before = (sp.keys || pl.keys || []).filter(function (k) { return !items.some(function (it) { return it.key === k && it.pallet === pl.pallet; }); });
-      if (before.length) { w.need(14); w.text(w.fit("Already on this pallet from earlier reports: " + before.map(function (k) { var s = S.items && S.items[k]; return s ? s.num : k; }).join(", "), W - 2 * M - 20, 8.5), M + 18, 8.5, false, gry); w.y -= 13; }
-      pic(pl.photos, "Pallet " + pl.pallet); pic(pl.loadPhotos, "Pallet " + pl.pallet + " on the truck"); w.y -= 6; });
+    var L = await lib(), job = o.job, rep = o.rep, S = o.S || { items: {}, pallets: {} }, rgb = L.rgb, co = (job.sheet && job.sheet.co) || {};
+    var doc = await L.PDFDocument.create(), F = await doc.embedFont(L.StandardFonts.Helvetica), FB = await doc.embedFont(L.StandardFonts.HelveticaBold), TB = await doc.embedFont(L.StandardFonts.TimesRomanBold), TR = await doc.embedFont(L.StandardFonts.TimesRoman);
+    var W = 612, H = 792, M = 24, CW = W - 2 * M, MID = M + CW / 2, black = rgb(0, 0, 0), red = rgb(0.72, 0.1, 0.1), grey = rgb(0.4, 0.4, 0.4), pg = null, y = 0, multi = (job.loads || 1) > 1;
+    var coName = clean(co.name || "PREMIER WOODWORKING CONCEPTS, LTD");
+    var text = function (t, x, yy, size, font, color) { pg.drawText(clean(t), { x: x, y: yy, size: size, font: font || F, color: color || black }); };
+    var wrap = function (t, font, size, max) { var out = []; clean(t).split("\n").forEach(function (par) { var cur = ""; par.split(/\s+/).forEach(function (w) { var k = cur ? cur + " " + w : w; if (font.widthOfTextAtSize(k, size) > max && cur) { out.push(cur); cur = w; } else cur = k; }); out.push(cur); }); return out.length ? out : [""]; };
+    var imgs = {}, embed = async function (p) { if (!p || !p.data) return null; if (imgs[p.id || p.data.length + p.data.slice(-24)]) return imgs[p.id || p.data.length + p.data.slice(-24)];
+      try { var b = Uint8Array.from(atob(p.data.split(",")[1]), function (c) { return c.charCodeAt(0); }), im = /^data:image\/png/.test(p.data) ? await doc.embedPng(b) : await doc.embedJpg(b); imgs[p.id || p.data.length + p.data.slice(-24)] = im; return im; } catch (e) { return null; } };
+    var head = function () { pg = doc.addPage([W, H]); y = H - 18; var hh = 76;
+      pg.drawRectangle({ x: M, y: y - hh, width: CW, height: hh, borderColor: black, borderWidth: 1 }); pg.drawLine({ start: { x: MID, y: y }, end: { x: MID, y: y - hh }, thickness: 1, color: black });
+      var lg = "P W C", lw = TB.widthOfTextAtSize(lg, 34); text(lg, M + (CW / 2 - lw) / 2, y - 40, 34, TB);
+      var n1 = "PREMIER WOODWORKING", n2 = "CONCEPTS, LTD"; text(n1, M + (CW / 2 - TR.widthOfTextAtSize(n1, 9)) / 2, y - 53, 9, TR); text(n2, M + (CW / 2 - TR.widthOfTextAtSize(n2, 9)) / 2, y - 63, 9, TR);
+      var r = function (t, yy, size, font) { t = clean(t); if (t) text(t, W - M - 14 - font.widthOfTextAtSize(t, size), yy, size, font); };
+      r(coName, y - 16, 9.5, F); r(co.address || "", y - 31, 7.5, F); r(co.phone || "", y - 45, 7.5, F);
+      y -= hh + 20; };
+    var need = function (h) { if (y - h < 40) head(); };
+    var TW = 62, TH = 47, GAP = 5;   /* photo thumbnails on the right side */
+    /* one box: rows on the left [label, value, red?], a title + photo groups on the right [{label, photos}] */
+    var block = async function (left, right, opt) { opt = opt || {};
+      var lw = CW / 2, vx = opt.vx || 138, rowsH = 0, L2 = left.map(function (r) { var ls = r[1] == null || r[1] === "" ? [""] : wrap(String(r[1]), F, 8.5, (right ? lw : CW) - vx - 10); rowsH += Math.max(1, ls.length) * 11 + 4; return { k: r[0], ls: ls, red: r[2] }; });
+      var G = []; for (var i = 0; i < (right || []).length; i++) { var g = right[i], im = []; for (var j = 0; j < (g.photos || []).length; j++) { var e = await embed(g.photos[j]); if (e) im.push(e); else if (g.photos[j] && !g.photos[j].data) im.push(null); } G.push({ label: g.label, im: im, big: g.big }); }
+      var per = Math.floor((lw - 20) / (TW + GAP)) || 1, rh = 0; G.forEach(function (g) { var h2 = g.big ? 60 : TH, pr = g.big ? 1 : per; g.rows = Math.ceil(g.im.length / pr); g.h = 15 + g.rows * (h2 + GAP); rh += g.h; });
+      var h = Math.max(rowsH + 10, rh + 8, opt.min || 0); need(h);
+      pg.drawRectangle({ x: M, y: y - h, width: CW, height: h, borderColor: black, borderWidth: 1 }); if (right) pg.drawLine({ start: { x: MID, y: y }, end: { x: MID, y: y - h }, thickness: 1, color: black });
+      var yy = y - 13; L2.forEach(function (r) { text(r.k, M + 12, yy, 7.5, FB); r.ls.forEach(function (l, n) { text(l, M + vx, yy - n * 11, 8.5, F, r.red ? red : black); }); yy -= Math.max(1, r.ls.length) * 11 + 4; });
+      yy = y - 6; G.forEach(function (g) { text(g.label, MID + 10, yy - 8, g.head ? 9.5 : 7.5, FB); var w2 = g.big ? 150 : TW, h2 = g.big ? 60 : TH, pr = g.big ? 1 : per;
+        g.im.forEach(function (im, n) { var cx = MID + (g.big ? 60 : 10) + (n % pr) * (w2 + GAP), cy = yy - 14 - Math.floor(n / pr) * (h2 + GAP);
+          if (!im) { pg.drawRectangle({ x: cx, y: cy - h2, width: w2, height: h2, borderColor: grey, borderWidth: 0.5 }); text("sent", cx + 4, cy - h2 / 2, 7, F, grey); return; }
+          var k = Math.min(w2 / im.width, h2 / im.height); pg.drawImage(im, { x: cx, y: cy - im.height * k, width: im.width * k, height: im.height * k }); });
+        yy -= g.h; });
+      y -= h; };
+    var gap = function (n) { y -= n == null ? 8 : n; };
+    var yn = function (v) { return v === true ? "Yes" : v === false ? "No" : (v || ""); };
+    var items = rep.items || [], used = {};
+    head();
+    /* Customer Name | Project Name: "Customer - Project" is split at the first dash */
+    var nm = String(job.name || ""), cut = nm.search(/\s[-\u2013]\s/), cust = cut > 0 ? nm.slice(0, cut) : "", proj = cut > 0 ? nm.slice(cut).replace(/^\s[-\u2013]\s/, "") : nm;
+    need(30); pg.drawRectangle({ x: M, y: y - 26, width: CW, height: 26, borderColor: black, borderWidth: 1 }); pg.drawLine({ start: { x: MID, y: y }, end: { x: MID, y: y - 26 }, thickness: 1, color: black });
+    text("Customer Name", M + 12, y - 16, 7.5, FB); text(cust, M + 138, y - 16, 8.5, F); text("Project Name", MID + 10, y - 16, 7.5, FB); text(wrap(proj, F, 8.5, CW / 2 - 130)[0], MID + 122, y - 16, 8.5, F);
+    y -= 26;
+    var dateLine = "QC date " + when(rep.t) + (multi ? "" : "");
+    /* pallets */
+    for (var pi = 0; pi < (rep.pallets || []).length; pi++) { var pl = rep.pallets[pi], on = items.filter(function (it) { return it.pallet === pl.pallet; }); on.forEach(function (it) { used[it.key] = 1; });
+      var cabs = on.filter(function (it) { return it.kind !== "part"; }), parts = on.filter(function (it) { return it.kind === "part"; }), sp = S.pallets && S.pallets[pl.pallet] || {};
+      var before = (sp.keys || pl.keys || []).filter(function (k) { return !on.some(function (it) { return it.key === k; }); }).map(function (k) { var s = S.items && S.items[k]; return s ? s.num : ""; }).filter(Boolean);
+      var fails = cabs.filter(function (it) { return it.pass === false; }), notes = cabs.filter(function (it) { return it.comment; }).map(function (it) { return it.num + ": " + it.comment; });
+      var itemPh = []; cabs.forEach(function (it) { (it.photos || []).forEach(function (p) { itemPh.push(p); }); });
+      if (cabs.length || before.length || !parts.length) {
+        await block([["Cabinet Number", cabs.map(function (it) { return it.num; }).concat(before).join(", ")], ["Pass QC", !cabs.length ? "" : fails.length ? "No: " + fails.map(function (it) { return it.num; }).join(", ") : "Yes", fails.length > 0], ["Comment", notes.join("\n"), fails.length > 0]], null, { vx: 300 });
+        await block([["Pallet Number", pl.pallet + (multi ? "   (Load " + (pl.load || 1) + ")" : "")], ["Is the pallet loaded for delivery?", pl.loaded ? "Yes" : "No"], ["Pallet label needed", yn(pl.label)]], [{ label: "Quality Check Photo", photos: (pl.photos || []).concat(itemPh) }, { label: "Pallet Loaded into Vehicle Photo", photos: pl.loadPhotos || [] }], { vx: 150, min: 84 });
+      }
+      for (var q = 0; q < parts.length; q++) { var it = parts[q];
+        await block([["Part Number", [it.num, it.name].filter(Boolean).join("  ")], ["Pallet Number", pl.pallet], ["Pass QC", it.pass === false ? "No" : "Yes", it.pass === false], ["Is the pallet loaded for delivery?", pl.loaded ? "Yes" : "No"], ["Comment", it.comment || "", it.pass === false]],
+          [{ label: "Part Label Photo", photos: it.labelPhoto || [] }, { label: "Quality Check Photo", photos: it.photos && it.photos.length ? it.photos : (cabs.length ? [] : pl.photos || []) }, { label: "Pallet Loaded in Vehicle Photo", photos: cabs.length ? [] : pl.loadPhotos || [] }], { vx: 150 }); }
+      gap(); }
+    /* single checks, not on a pallet */
     var loose = items.filter(function (it) { return !used[it.key]; });
-    if (loose.length) { w.bar("Single checks / not on a pallet"); loose.forEach(line); w.y -= 6; }
-    if (rep.hw) { var hw = rep.hw; w.bar("Hardware check" + ((job.loads || 1) > 1 ? "   Load " + (hw.load || 1) : ""), "loaded on the truck: " + (hw.loaded === true ? "Yes" : hw.loaded === false ? "No" : "-"));
-      hw.items.forEach(function (x) { w.need(16); w.rule(); w.box(M + 2, x.val === "Yes" ? "yes" : x.val === "No" ? "no" : ""); w.text(w.fit(x.name, 300, 9.5), M + 18, 9.5); w.text(w.fit((x.val || "-") + (x.qty ? "   qty " + x.qty : "") + (x.keyNo ? "   key # " + x.keyNo : ""), 200, 9.5), M + 330, 9.5, x.val === "No", x.val === "No" ? red : undefined); w.y -= 14; pic(x.photos, "Hardware: " + x.name); });
-      if (hw.special && hw.special.text) w.para("Special order: " + hw.special.text, M + 18, 9, W - 2 * M - 18); if (hw.note) w.para("Note: " + hw.note, M + 18, 9, W - 2 * M - 18);
-      pic(hw.special && hw.special.photos, "Hardware: special order"); pic(hw.loadedPhotos, "Hardware on the truck"); pic(hw.extraPhotos, "Hardware: extra photo"); w.y -= 6; }
-    (rep.loadQ || []).forEach(function (q) { w.need(18); w.text(((job.loads || 1) > 1 ? "Load " + q.load + ":  " : "") + "Hanging cleat / toe kick: " + (q.cleat || "-") + "      Installation print: " + (q.print || "-"), M, 10, true); w.y -= 16; pic(q.printPhoto, "Install print" + ((job.loads || 1) > 1 ? " load " + q.load : "")); });
-    w.y -= 6; w.para("I acknowledge that I have reviewed and inspected the product/work for quality assurance. All necessary checks have been completed, and any discrepancies have been addressed accordingly.", M, 8.5, W - 2 * M, gry);
-    w.need(20); w.y -= 4; w.text("Quality control done by: " + rep.by + "      " + when(rep.t), M, 10, true); w.y -= 16;
-    /* photos: 6 to a page */
-    var max = 36, shown = pics.slice(0, max), cw = (W - 2 * M - 12) / 2, ch = 205;
-    for (var i = 0; i < shown.length; i++) { if (i % 6 === 0) { w.page(); w.text("Photos", M, 12, true); w.y -= 14; }
-      var col = i % 2, row = Math.floor((i % 6) / 2), x = M + col * (cw + 12), top = 792 - M - 34 - row * (ch + 22);
-      try { var b64 = shown[i].data.split(",")[1], img = await doc.embedJpg(Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); })), k = Math.min(cw / img.width, ch / img.height);
-        w.pg.drawImage(img, { x: x + (cw - img.width * k) / 2, y: top - img.height * k, width: img.width * k, height: img.height * k }); } catch (e) {}
-      w.pg.drawText(w.fit(shown[i].cap, cw, 8.5), { x: x, y: top - ch - 11, size: 8.5, font: F, color: w.rgb(0.25, 0.25, 0.25) }); }
-    if (pics.length > max) { w.page(); w.text((pics.length - max) + " more photo(s) are with the report the office files.", M, 10); }
-    w.foot("PWC QC report - " + job.name + " - " + rep.by + " " + when(rep.t));
+    for (var li = 0; li < loose.length; li++) { var it2 = loose[li];
+      await block([[it2.kind === "part" ? "Part Number" : "Cabinet Number", [it2.num, it2.name].filter(Boolean).join("  ")], ["Pallet Number", ""], ["Pass QC", it2.pass === false ? "No" : "Yes", it2.pass === false], ["Comment", it2.comment || "", it2.pass === false]], [{ label: "Part Label Photo", photos: it2.labelPhoto || [] }, { label: "Quality Check Photo", photos: it2.photos || [] }], { vx: 150 }); }
+    if (loose.length) gap();
+    /* hardware */
+    if (rep.hw) { var hw = rep.hw;
+      for (var hi = 0; hi < hw.items.length; hi++) { var x = hw.items[hi], rows = [[x.name, (x.val || "") + (x.qty ? "   qty " + x.qty : ""), x.val === "No"]]; if (/key/i.test(x.name)) rows.push([x.name + " Number", x.keyNo || ""]);
+        await block(rows, [{ label: x.name + " Photo", photos: x.photos || [] }], { vx: 150 }); }
+      await block([["Special Order Part", hw.special && hw.special.text ? "Yes" : "No"], ["Special Order Part", hw.special && hw.special.text || ""]], [{ label: "Special Order Part Photo", photos: hw.special && hw.special.photos || [] }], { vx: 150 });
+      await block([["Is the pallet loaded for delivery?", yn(hw.loaded)], ["Comment/Note", hw.note || ""]], [{ label: "Pallet Loaded into Vehicle", photos: hw.loadedPhotos || [] }, { label: "Additional Photo As Needed", photos: hw.extraPhotos || [] }], { vx: 150 }); }
+    for (var qi = 0; qi < (rep.loadQ || []).length; qi++) { var lq = rep.loadQ[qi], pre = multi ? "Load " + lq.load + ": " : "";
+      await block([[pre + "Hanging Cleat/Toe Kick", lq.cleat || ""]], [{ label: "Hanging Cleat/Toe Kick Photo", photos: [] }], { vx: 150 });
+      await block([[pre + "Installation Print", lq.print || ""]], [{ label: "Installation Print Photo", photos: lq.printPhoto || [] }], { vx: 150 }); }
+    await block([["Quality Control Done By", rep.by + "      " + when(rep.t)]], [{ label: "Initial", photos: rep.sig ? [{ id: "sig", data: rep.sig }] : [], big: true }], { vx: 150, min: 70 });
+    /* sign off page */
+    head(); var so = "SIGN OFF"; text(so, M + (CW - FB.widthOfTextAtSize(so, 10)) / 2, y + 2, 10, FB); y -= 8;
+    await block([["Acknowledgment", ""], ["", "I acknowledge that I have reviewed and inspected the product/work for quality assurance. All necessary checks have been completed, and any discrepancies have been addressed accordingly."], ["", "Thank You"]], [{ label: "Signature", photos: rep.sig ? [{ id: "sig", data: rep.sig }] : [], big: true }], { vx: 12, min: 96 });
+    var ps = doc.getPages(); ps.forEach(function (p, i) { var t = "Page " + (i + 1); p.drawText(t, { x: W - M - 6 - F.widthOfTextAtSize(t, 7), y: 22, size: 7, font: F, color: black }); p.drawText(clean("QC report - " + job.name + " - " + rep.by + " " + when(rep.t)), { x: M, y: 22, size: 6.5, font: F, color: grey }); });
     return doc.save();
   }
 

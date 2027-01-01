@@ -74,6 +74,8 @@ textarea{min-height:70px;resize:vertical}
 .li{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid var(--line);cursor:pointer;min-height:56px;background:var(--panel);width:100%;text-align:left;border-left:0;border-right:0;border-top:0;font:inherit;color:inherit}
 .li:last-child{border-bottom:0}
 .li .mark{width:22px;text-align:center;font-weight:600}
+.lirow{display:flex;align-items:center;border-bottom:1px solid var(--line);background:var(--panel)}.lirow .li{border-bottom:0;flex:1;min-width:0}.lirow .rowcam{flex:none;margin:6px 10px 6px 0;min-width:68px;min-height:44px}
+#sig{display:block;width:100%;max-width:440px;height:132px;background:#fff;border:2px solid var(--line);border-radius:10px;touch-action:none}
 .li .t{flex:1;min-width:0}
 .li .t > b{display:block}
 label.li{cursor:pointer}
@@ -246,7 +248,7 @@ async function liveCall(what, arg) {
     /* the two PDFs go up the same way as a photo; a PDF that will not go up never holds the report back (the office PC makes its own QC PDF) */
     const D = ST.docs.find(x => x.id === arg.id);
     if (D) for (const f of D.files) { if (f.file || f.refused) continue; try { const r = await call("qcPhoto", key, arg.id, f.name, "data:application/pdf;base64," + f.b64); f.file = r.file; } catch (e) { if (e.server || (f.tries = (f.tries || 0) + 1) >= 3) f.refused = e.message || "refused"; } await saveDocs(); }
-    const slim = JSON.parse(JSON.stringify(arg)); eachPhoto(slim, p => { delete p.data; });
+    const slim = JSON.parse(JSON.stringify(arg)); eachPhoto(slim, p => { delete p.data; }); delete slim.sig;   /* the signature is in the QC report PDF */
     slim.docs = D ? D.files.filter(f => f.file).map(f => ({ kind: f.kind, name: f.name, file: f.file })) : [];
     await call("qcSubmit", key, slim); return { ok: true, photos: n };
   }
@@ -365,6 +367,8 @@ function photoBlock(arr, label) {
     <span class="btn camera small">🖼 Pick several<input type="file" accept="image/*" multiple data-phadd="${k}" aria-label="${esc(label)}: pick several"></span>
     ${arr.length ? `<span class="sub">${plural(arr.length, "photo")}</span>` : ""}</div>`;
 }
+function rowCam(arr, label) { const k = "ph" + uid(); PHS[k] = arr;
+  return `<button type="button" class="btn small rowcam" data-cam="${k}" aria-label="Take a picture of ${esc(label)}">📷${arr.length ? " " + arr.length : ""}</button><input type="file" accept="image/*" capture="environment" data-phadd="${k}" hidden aria-label="${esc(label)}: camera">`; }
 function wirePhotos(root, redraw) {
   root.querySelectorAll("[data-phadd]").forEach(inp => inp.onchange = async () => {
     const arr = PHS[inp.dataset.phadd]; const files = [...inp.files]; if (!files.length) return; let warn = "";
@@ -532,13 +536,18 @@ function scrPallet(app) {
   const dp = draft().pallets.find(x => x.pallet === name);
   const rows = P.keys.map(k => ({ k, it: itemById(j, k) || { id: k, num: (S.items[k] || {}).num || k, name: (S.items[k] || {}).name || "" }, st: itemState(itemById(j, k) || { id: k }, S) }));
   const bad = rows.filter(r => r.st.failed).length;
-  const redraw = () => scrPallet(app);
+  /* a picture for any line: goes on that item in this report (an item sent earlier gets a new line in this report that only adds the picture) */
+  const dIt = draft().items, tmpPh = {};
+  const rowPh = r => { const di = dIt.find(x => x.key === r.k); return di ? di.photos : (tmpPh[r.k] = tmpPh[r.k] || []); };
+  const redraw = () => { for (const k in tmpPh) if (tmpPh[k].length) { const it = itemById(j, k) || {}, s = S.items[k] || {}, last = s.last || {};
+      dIt.push({ kind: it.kind || s.kind || "cab", key: k, num: it.num || s.num || k, name: it.name || s.name || "", room: it.room || s.room || "", load: it.load || P.load || ST.load, manual: !!s.manual, recheck: true, photoOnly: true, pallet: name, photos: tmpPh[k], labelPhoto: [], comment: last.pass === false ? (last.comment || "") : "", pass: last.pass !== false }); }
+    persist(); scrPallet(app); };
   const labelVal = dp && dp.label != null ? (dp.label ? "Yes" : "No") : P.label != null ? (P.label ? "Yes" : "No") : "";
   const sentPh = P.photos - (dp ? dp.photos.length : 0);
   app.innerHTML = `${outboxBanner()}<h1>Pallet <span class="tag" style="font-size:20px">${esc(name)}</span></h1><div class="sub">${esc(j.name)}${(j.loads || 1) > 1 ? " · Load " + P.load : ""}${P.loaded ? " · 🚚 loaded" : ""}</div>
     <div class="cols"><div><h2>On this pallet <span class="sub">${plural(rows.length, "item")}${bad ? ` · <span class="bad">${bad} failed</span>` : ""}</span></h2>
-    <div class="sub" style="margin-bottom:6px">All count as passed. Tap one only if something is wrong.</div>
-    <div class="list">${rows.map(r => `<button class="li" data-qc="${esc(r.k)}"><span class="mark ${r.st.cls}">${r.st.mark}</span><span class="tag" style="min-width:52px">${esc(r.it.num)}</span><span class="t"><b>${esc(r.it.name || "")}</b><span>${esc(r.it.room || "")}${r.st.failed ? ` · ${esc(r.st.s.last.comment || "")}` : ""}</span></span><span class="pill ${r.st.failed ? "bad" : r.st.loaded ? "info" : "ok"}">${r.st.failed ? "failed" : r.st.loaded ? "loaded" : "passed"}</span></button>`).join("") || `<div class="li mute" style="cursor:default">Nothing on this pallet yet.</div>`}</div>
+    <div class="sub" style="margin-bottom:6px">All count as passed. Tap one only if something is wrong. 📷 takes a picture of that item.</div>
+    <div class="list">${rows.map(r => `<div class="lirow"><button class="li" data-qc="${esc(r.k)}"><span class="mark ${r.st.cls}">${r.st.mark}</span><span class="tag" style="min-width:52px">${esc(r.it.num)}</span><span class="t"><b>${esc(r.it.name || "")}</b><span>${esc(r.it.room || "")}${r.st.failed ? ` · ${esc(r.st.s.last.comment || "")}` : ""}</span></span><span class="pill ${r.st.failed ? "bad" : r.st.loaded ? "info" : "ok"}">${r.st.failed ? "failed" : r.st.loaded ? "loaded" : "passed"}</span></button>${rowCam(rowPh(r), r.it.num + " " + (r.it.name || ""))}</div>`).join("") || `<div class="li mute" style="cursor:default">Nothing on this pallet yet.</div>`}</div>
     <button class="btn" style="margin-top:10px" id="addTo">+ Add items to this pallet</button>
     </div><div><h2>Pallet photos <span class="sub">(required)</span></h2>
     ${sentPh > 0 ? `<div class="sub">${plural(sentPh, "photo")} sent before.</div>` : ""}
@@ -663,7 +672,7 @@ function scrHw(app) {
   const H = d.hw, redraw = () => scrHw(app);
   app.innerHTML = `<h1>Hardware check</h1><div class="sub">${j.hardware.length ? "From this job's " + esc(j.hwFrom || "Hardware Picture List") : "No Hardware Picture List for this job - standard 12 items"}</div>
     <div class="card"><div class="hwgrid">${H.items.map((x, i) => `<div class="hwrow"><div><b>${esc(x.name)}</b>${x.custom ? ` <span class="pill">added</span>` : ""}</div>${seg("hw" + i, x.val, ["N/A", "Yes", "No"], { Yes: "yes", No: "no" })}
-      <div class="ex">${x.val === "Yes" ? `<label class="f" for="hq${i}" style="margin-top:0">Qty <span class="sub">(optional)</span></label><input type="text" inputmode="numeric" id="hq${i}" value="${esc(x.qty || "")}" placeholder="e.g. 48" style="max-width:120px;margin-bottom:6px">` : ""}${/key/i.test(x.name) ? `<label class="f" for="key${i}" style="margin-top:0">Extra key number</label><input type="text" id="key${i}" value="${esc(x.keyNo)}" placeholder="Key #" style="max-width:220px;margin-bottom:6px">` : ""}${x.val === "Yes" || x.photos.length ? photoBlock(x.photos, x.name + " photo") : ""}</div></div>`).join("")}
+      <div class="ex">${x.val === "Yes" ? `<label class="f" for="hq${i}" style="margin-top:0">Qty <span class="sub">(optional)</span></label><input type="text" inputmode="numeric" id="hq${i}" value="${esc(x.qty || "")}" placeholder="e.g. 48" style="max-width:120px;margin-bottom:6px">` : ""}${/key/i.test(x.name) ? `<label class="f" for="key${i}" style="margin-top:0">Extra key number</label><input type="text" id="key${i}" value="${esc(x.keyNo)}" placeholder="Key #" style="max-width:220px;margin-bottom:6px">` : ""}${photoBlock(x.photos, x.name + " photo")}</div></div>`).join("")}
       </div><button class="btn small" id="hwAdd" style="margin-top:10px">+ Add item</button></div>
     <label class="f" for="spT">Special order part</label><input type="text" id="spT" value="${esc(H.special.text)}" placeholder="e.g. Hafele lift - 2 pcs">
     <div style="margin-top:6px">${photoBlock(H.special.photos, "Special order photo")}</div>
@@ -755,6 +764,8 @@ function scrSign(app) {
     <label class="f" for="by">Quality control done by - initials</label>
     ${ST.recent.length ? `<div class="chips" style="margin-bottom:6px">${ST.recent.map(r => `<button class="chip" data-ini="${esc(r)}">${esc(r)}</button>`).join("")}</div>` : ""}
     <input type="text" id="by" value="" maxlength="4" placeholder="e.g. TN" style="max-width:140px;text-transform:uppercase;font-family:var(--mono);font-size:18px">
+    <label class="f" for="sig">Sign here with your finger</label><canvas id="sig" width="660" height="198" aria-label="Signature"></canvas>
+    <div class="row" style="margin-top:6px"><button type="button" class="btn small" id="sigClr">Clear signature</button>${d.sig ? `<span class="pill ok">✔ signed</span>` : ""}</div>
     <button class="btn primary big" id="send">Send</button>
     <div class="sub" style="margin-top:6px">No Wi-Fi? It says "waiting to send" and sends by itself when Wi-Fi is back.</div></div></div>${bottomBack()}`;
   app.querySelectorAll("[data-gp]").forEach(b => b.onclick = () => { ST.pallet = b.dataset.gp; go("pallet"); });
@@ -762,6 +773,13 @@ function scrSign(app) {
   d.loadQ.forEach((q, i) => { wireSeg(app, "cl" + i, v => { q.cleat = v; persist(); redraw(); }); wireSeg(app, "pr" + i, v => { q.print = v; persist(); redraw(); }); });
   wirePhotos(app, () => { for (const p of truckP) if (p.loadPhotos.length) p.truck = "photo"; else if (p.truck === "photo") p.truck = ""; persist(); redraw(); });
   $("ack").onchange = e => { d.ack = e.target.checked; persist(); };
+  { const cv = $("sig"), cx = cv.getContext("2d"); let down = false, moved = false; cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.strokeStyle = "#111"; cx.lineWidth = 4; cx.lineCap = "round"; cx.lineJoin = "round";
+    if (d.sig) { const im = new Image(); im.onload = () => cx.drawImage(im, 0, 0, cv.width, cv.height); im.src = d.sig; }
+    const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    cv.onpointerdown = e => { e.preventDefault(); down = true; moved = false; try { cv.setPointerCapture(e.pointerId); } catch (x) {} const [x, y] = pt(e); cx.beginPath(); cx.moveTo(x, y); };
+    cv.onpointermove = e => { if (!down) return; const [x, y] = pt(e); cx.lineTo(x, y); cx.stroke(); moved = true; };
+    cv.onpointerup = cv.onpointercancel = () => { if (!down) return; down = false; if (moved) { d.sig = cv.toDataURL("image/png"); persist(); } };
+    $("sigClr").onclick = () => { delete d.sig; persist(); redraw(); }; }
   app.querySelectorAll("[data-ini]").forEach(b => b.onclick = () => { $("by").value = b.dataset.ini; app.querySelectorAll("[data-ini]").forEach(x => x.classList.toggle("on", x === b)); });
   $("send").onclick = async () => {
     const by = $("by").value.trim().toUpperCase();
@@ -771,9 +789,10 @@ function scrSign(app) {
     for (const q of d.loadQ) if (!q.cleat || !q.print) return toast(`Answer hanging cleat / toe kick and installation print${multi ? " for Load " + q.load : ""}.`);
     if (!d.ack) return toast("Tick the acknowledgement.");
     if (!by) return toast("Type your initials.");
+    if (!d.sig) return toast("Sign in the box with your finger.");
     ST.recent = [by].concat(ST.recent.filter(x => x !== by)).slice(0, 6);
     for (const p of truckP) if (p.truck === "photo" || p.truck === "skip") { p.loaded = true; p.loadKeys = (S.pallets[p.pallet] || { keys: [] }).keys.filter(k => S.items[k] && S.items[k].last && S.items[k].last.pass); }
-    const rep = Object.assign({}, d, { by, t: Date.now(), app: "PWC QC 0.4", pallets: d.pallets.filter(palUsed) });
+    const rep = Object.assign({}, d, { by, t: Date.now(), app: "PWC QC 0.5", pallets: d.pallets.filter(palUsed) });
     $("send").disabled = true; $("send").textContent = "Making the PDFs…";
     let D = null; try { D = await makeDocs(j, rep); } catch (e) { D = null; }
     ST.outbox.push(rep); delete ST.drafts[j.name]; persist();
