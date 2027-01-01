@@ -24,8 +24,6 @@ jobs:
         env:
           PWC_SETUP_CODE: ${{ secrets.PWC_SETUP_CODE }}
           PWC_SCHED_URL: ${{ secrets.PWC_SCHED_URL }}
-          PWC_QC_URL: ${{ secrets.PWC_QC_URL }}
-          PWC_QC_KEY: ${{ secrets.PWC_QC_KEY }}
         run: node scripts/make-setup.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

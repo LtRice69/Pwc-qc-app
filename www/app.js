@@ -162,6 +162,7 @@
     var title = { today: S.me ? 'Hi, ' + S.me.split(' ')[0] : 'Today', sched: 'Schedule', deliv: 'Deliveries', pwc: 'PWC', draft: 'Drafting' }[S.tab];
     var sub = S.tab === 'today' ? nice(S.day || today()) : S.tab === 'deliv' ? 'Upcoming loads' : S.tab === 'pwc' ? 'Premier Woodworking' : S.tab === 'draft' ? 'Shop drawings board' : 'Production schedule';
     var net = S.online ? '<span class="net on">Online</span>' : '<span class="net off">Offline' + (S.outbox.length ? ' · ' + S.outbox.length + ' to send' : '') + '</span>';
+    if (S.qcWait) net += '<span class="net off">QC: ' + S.qcWait + ' to send</span>';
     var lock = isLead() ? 'Lead' : S.role === 'Drafter' ? 'Drafter' : 'View';
     var h = '<div class="hrow"><div class="grow"><div class="sub">' + esc(sub) + '</div><h1>' + esc(title) + '</h1></div>' + net +
       '<button type="button" class="av" id="bMe" aria-label="Change person (' + esc(S.me || 'none') + ', ' + lock + ')">' + esc(initials(S.me)) + '</button></div>';
@@ -280,11 +281,10 @@
   /* Fill this device from a setup (typed code or scanned QR): check the schedule answers, then keep the links. */
   function applySetup(cfg, say, btn) {
     var was = API;
-    if (!cfg || !/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.api || '') || (cfg.qcUrl && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.qcUrl))) { say('That is not a PWC setup.'); if (btn) btn.disabled = false; return; }
+    if (!cfg || !/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.api || '')) { say('That is not a PWC setup.'); if (btn) btn.disabled = false; return; }
     API = cfg.api; say('Connecting…');
     post('getBootstrap', [false], '').then(function (bt) {
       localStorage.setItem('pwc_api', cfg.api);
-      if (cfg.qcUrl && cfg.qcKey) localStorage.setItem('pwc_qc_setup', JSON.stringify({ url: cfg.qcUrl, key: cfg.qcKey, t: Date.now() }));
       S.boot = bt; if (!S.pin) S.role = 'View'; S.online = true; closeSheet(); toast('This device is set up.');
       refresh().then(function () { if (!S.me) pickPerson(); });
     }, function (e) { API = was; if (btn) btn.disabled = false; say(e.refused ? e.message : 'The setup is right, but the schedule did not answer. Check the Wi-Fi and try again.'); });
@@ -342,29 +342,38 @@
         function () { tries++; setTimeout(function () { $('#sGo').disabled = false; say('That setup code is not right.'); }, Math.min(8000, 800 * tries)); });
     };
   }
-  /* The QC link and key word this device holds: from a setup, else from the QC form's own store. */
-  function readQc() {
-    try { var su = JSON.parse(localStorage.getItem('pwc_qc_setup') || 'null'); if (su && su.url && su.key) return Promise.resolve(su); } catch (e) { /* ignore */ }
+  /* QC reports waiting on this device. The QC form keeps them; its own page, opened unseen, sends them while any Shop screen is open. */
+  function qcWaiting() {
     return new Promise(function (res) {
       try {
         var r = indexedDB.open('pwc_qc', 1);
         r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
-        r.onerror = function () { res(null); };
-        r.onsuccess = function () {
-          try { var st = r.result.transaction('kv').objectStore('kv'), a = st.get('url'), b = st.get('key');
-            b.onsuccess = function () { res(a.result && b.result ? { url: a.result, key: b.result } : null); }; b.onerror = function () { res(null); };
-          } catch (e) { res(null); }
-        };
-      } catch (e) { res(null); }
+        r.onerror = function () { res(0); };
+        r.onsuccess = function () { var db = r.result, q = db.transaction('kv').objectStore('kv').get('waiting'); q.onsuccess = function () { db.close(); res(q.result || 0); }; q.onerror = function () { db.close(); res(0); }; };
+      } catch (e) { res(0); }
     });
   }
+  var qcFrame = null, qcT = 0;
+  function qcSend() {
+    if (qcFrame && Date.now() - qcT > 900000) { qcFrame.remove(); qcFrame = null; }
+    if (qcFrame || document.hidden || !API) return;
+    qcWaiting().then(function (n) {
+      if (n !== S.qcWait) { S.qcWait = n; drawTop(); }
+      if (!n || !navigator.onLine || qcFrame) return;
+      qcT = Date.now(); qcFrame = document.createElement('iframe'); qcFrame.hidden = true; qcFrame.title = 'Sending QC reports'; qcFrame.src = 'qc.html?send=1'; document.body.appendChild(qcFrame);
+    });
+  }
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !qcFrame || e.source !== qcFrame.contentWindow || !e.data || e.data.pwcqc == null) return;
+    var was = S.qcWait; qcFrame.remove(); qcFrame = null; S.qcWait = e.data.pwcqc; drawTop(); if (S.qcWait < was) toast('QC: ' + (was - S.qcWait) + (was - S.qcWait === 1 ? ' report sent.' : ' reports sent.'));
+  });
   function qrSheet() {
-    openSheet('<div class="grab"></div><h2>Setup QR</h2><div class="sub" id="qSub">On the new device tap Scan the setup QR and take a picture of this code. It holds your links, so show it only to your own people.</div>' +
+    openSheet('<div class="grab"></div><h2>Setup QR</h2><div class="sub" id="qSub">On the new device tap Scan the setup QR and take a picture of this code. It holds your schedule link, so show it only to your own people.</div>' +
       '<canvas id="qCan" width="10" height="10" style="display:block;margin:10px auto;max-width:100%;background:#fff"></canvas><div class="err" id="se" role="alert"></div><button type="button" class="btn" id="bX">Close</button>');
     $('#bX').onclick = closeSheet;
-    Promise.all([readQc(), loadLib('qrgen.js', 'qrcode')]).then(function (r) {
+    loadLib('qrgen.js', 'qrcode').then(function () {
       if (!$('#qCan')) return;
-      var cfg = { api: API }; if (r[0]) { cfg.qcUrl = r[0].url; cfg.qcKey = r[0].key; } else $('#se').textContent = 'This device has no QC link yet, so the code sets up the schedule only.';
+      var cfg = { api: API };
       var q = window.qrcode(0, 'M'); q.addData(qrText(cfg)); q.make();
       var n = q.getModuleCount(), px = Math.max(3, Math.floor(Math.min(window.innerWidth - 60, 420) / (n + 8))), c = $('#qCan'), g = c.getContext('2d');
       c.width = c.height = (n + 8) * px; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
@@ -909,9 +918,9 @@
   }
   $$('#tabs button').forEach(function (b) { b.onclick = function () { setTab(b.getAttribute('data-tab')); }; });
 
-  window.addEventListener('online', function () { setOnline(true); refresh(true); });
+  window.addEventListener('online', function () { setOnline(true); refresh(true); qcSend(); });
   window.addEventListener('offline', function () { setOnline(false); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(true); checkUpdate(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(true); checkUpdate(); qcSend(); } });
   setInterval(function () { if (!document.hidden) refresh(true); }, REFRESH_MS);
 
   /* ---------- updates ---------- */
@@ -953,6 +962,6 @@
     if (S.boot && S.boot.today) { var t = String(S.boot.today).slice(0, 10); if (S.day !== t) { S.day = S.schedDay = t; S.month = t.slice(0, 7); S.range = null; refresh(true); } }
     if (!S.me && S.boot) pickPerson();
   });
-  checkUpdate();
+  checkUpdate(); qcSend(); setInterval(qcSend, 60000);
   window.__pwcShop = { S: S, ver: APP_VER };
 })();

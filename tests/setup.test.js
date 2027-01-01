@@ -10,7 +10,7 @@ const srv = http.createServer((q, r) => { let f = path.join(ROOT, decodeURICompo
 let pass = 0, fail = 0;
 function ok(c, m) { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m); } }
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-const CODE = 'shop-TEST-42', SCHED = 'https://script.google.com/macros/s/TESTSCHED/exec', QC = 'https://script.google.com/macros/s/TESTQC/exec', KEY = 'test-key-word';
+const CODE = 'shop-TEST-42', SCHED = 'https://script.google.com/macros/s/TESTSCHED/exec';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pwcsetup-'));
 const make = (env, name) => { const f = path.join(tmp, name); const r = spawnSync('node', [path.join(__dirname, '..', 'scripts', 'make-setup.js'), f], { env: Object.assign({ PATH: process.env.PATH }, env), encoding: 'utf8' }); return { code: r.status, out: r.stdout, js: fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '' }; };
 async function pin(p, digits) { for (const k of digits) await p.click(`#sheet [data-k="${k}"]`); await p.click('#sheet [data-k="OK"]'); }
@@ -20,11 +20,10 @@ async function pin(p, digits) { for (const k of digits) await p.click(`#sheet [d
   const none = make({}, 'none.js'); ok(none.code === 0 && /PWC_SETUP = null/.test(none.js), 'build with no secrets: app asks for its links as before');
   ok(make({ PWC_SETUP_CODE: 'short', PWC_SCHED_URL: SCHED }, 'bad1.js').code === 1, 'build stops on a setup code under 8 characters');
   ok(make({ PWC_SETUP_CODE: CODE, PWC_SCHED_URL: 'https://example.com/x' }, 'bad2.js').code === 1, 'build stops on a schedule link that is not a script link');
-  ok(make({ PWC_SETUP_CODE: CODE, PWC_SCHED_URL: SCHED, PWC_QC_URL: QC }, 'bad3.js').code === 1, 'build stops when the QC link has no key word');
-  const good = make({ PWC_SETUP_CODE: CODE, PWC_SCHED_URL: SCHED, PWC_QC_URL: QC, PWC_QC_KEY: KEY }, 'good.js');
+  const good = make({ PWC_SETUP_CODE: CODE, PWC_SCHED_URL: SCHED }, 'good.js');
   ok(good.code === 0 && /"ct":/.test(good.js), 'build locks the links with the setup code');
-  ok(!/TESTSCHED|TESTQC|test-key-word|shop-TEST|script\.google/.test(good.js + good.out), 'nothing readable in setup.js or in the build log');
-  ok(good.js !== make({ PWC_SETUP_CODE: CODE, PWC_SCHED_URL: SCHED, PWC_QC_URL: QC, PWC_QC_KEY: KEY }, 'good2.js').js, 'every build uses a new salt');
+  ok(!/TESTSCHED|shop-TEST|script\.google/.test(good.js + good.out), 'nothing readable in setup.js or in the build log');
+  ok(good.js !== make({ PWC_SETUP_CODE: CODE, PWC_SCHED_URL: SCHED }, 'good2.js').js, 'every build uses a new salt');
 
   await new Promise(r => srv.listen(8479, r));
   const b = await chromium.launch();
@@ -53,16 +52,13 @@ async function pin(p, digits) { for (const k of digits) await p.click(`#sheet [d
     await p.waitForFunction(() => !document.querySelector('#sGo').disabled);
     await p.fill('#sCode', '  ' + CODE + ' '); await p.click('#sGo'); await p.waitForFunction(() => localStorage.getItem('pwc_api'), null, { timeout: 15000 });
     ok((await p.evaluate(() => localStorage.getItem('pwc_api'))) === SCHED, 'right code fills the schedule link');
-    const su = await p.evaluate(() => JSON.parse(localStorage.getItem('pwc_qc_setup')));
-    ok(su.url === QC && su.key === KEY, 'right code fills the QC link and key word');
     ok(A.sent.length > 0 && A.sent.every(x => x.url.indexOf(SCHED) === 0) && A.sent.every(x => !x.body.pin), 'the app talks to the schedule, without a PIN');
     await p.waitForSelector('[data-w]'); await p.click('[data-w]'); await p.waitForTimeout(300);
     ok(!/, Lead\)/.test(await p.getAttribute('#bMe', 'aria-label')), 'after setup the device is view only until the PIN');
 
-    // the QC form takes the links
-    const q = await A.ctx.newPage(); await q.goto('http://localhost:8479/qc.html'); await q.waitForTimeout(1200);
-    const kv = await q.evaluate(() => new Promise(res => { const r = indexedDB.open('pwc_qc', 1); r.onsuccess = () => { const st = r.result.transaction('kv').objectStore('kv'), a = st.get('url'), c = st.get('key'); c.onsuccess = () => res({ url: a.result, key: c.result }); }; }));
-    ok(kv.url === QC && kv.key === KEY, 'QC form is linked by the setup, nothing to type');
+    // the QC form uses the same link and only asks for the PIN
+    const q = await A.ctx.newPage(); await q.goto('http://localhost:8479/qc.html'); await q.waitForSelector('#kw');
+    ok(/Enter the PIN/.test(await q.innerText('#app')) && !/link|key word/i.test(await q.innerText('#app')), 'QC form asks for the PIN only, no link and no key word');
     await q.close();
 
     // 2. show the setup QR: needs the Lead PIN
@@ -88,8 +84,7 @@ async function pin(p, digits) { for (const k of digits) await p.click(`#sheet [d
     const photo = await p2.evaluate(async (b64) => { const im = new Image(); await new Promise(r => { im.onload = r; im.src = 'data:image/png;base64,' + b64; }); const c = document.createElement('canvas'); c.width = 3000; c.height = 2200; const g = c.getContext('2d'); g.fillStyle = '#5b5148'; g.fillRect(0, 0, c.width, c.height); g.translate(900, 500); g.rotate(0.06); g.drawImage(im, 0, 0, 1100, 1100); return c.toDataURL('image/jpeg', 0.8).split(',')[1]; }, png.toString('base64'));
     await p2.setInputFiles('#sCam', { name: 'qr.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') });
     await p2.waitForFunction(() => localStorage.getItem('pwc_api'), null, { timeout: 15000 });
-    const su2 = await p2.evaluate(() => JSON.parse(localStorage.getItem('pwc_qc_setup')));
-    ok((await p2.evaluate(() => localStorage.getItem('pwc_api'))) === SCHED && su2.url === QC && su2.key === KEY, 'a camera picture of the setup QR fills the schedule and QC links');
+    ok((await p2.evaluate(() => localStorage.getItem('pwc_api'))) === SCHED, 'a camera picture of the setup QR fills the link');
     ok(A.errs.length === 0 && B.errs.length === 0, 'no page errors' + (A.errs.concat(B.errs).length ? ': ' + A.errs.concat(B.errs).join(' | ') : ''));
   } catch (e) { fail++; console.log('FAIL (crash)', e.message); }
   await b.close(); srv.close();

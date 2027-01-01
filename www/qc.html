@@ -151,7 +151,8 @@ h1,h2,.brand{font-family:"Space Grotesk",Inter,sans-serif}
    Pallet first: start a pallet -> tick what's on it (all count as passed) -> mark only the failed ones -> pallet photos -> label? -> at Send: truck photo or skip.
    - MODE "demo": everything stays in this browser (sample jobs, a pretend server and a pretend office PC).
    - MODE "live": the same page served by the PWC QC Google script (Index.html sets window.PWC_QC_CONFIG = {mode:"live"}); calls go through google.script.run.
-   - MODE "app": the same page inside the Android APK (Capacitor). Calls go to the Google script's web app link (doPost, actions t*); the link + key word are typed once on the tablet.
+   - MODE "app": the same page inside the Android APK (Capacitor) and the iPhone web app. Calls go to the Shop Schedule link this device already has
+     (script v38, qcPair / qcCall). The Lead PIN is typed once per tablet and gives it its own QC sign in.
    One self-contained file -> can be packed into an Android APK later as-is.
    ============================================================ */
 const MODE = (window.PWC_QC_CONFIG && window.PWC_QC_CONFIG.mode) || "demo";
@@ -230,27 +231,42 @@ function eachPhoto(rep, cb) {
   if (rep.hw) { rep.hw.items.forEach(x => (x.photos || []).forEach((p, i) => cb(p, `HW_${x.name}_${i + 1}.jpg`))); (rep.hw.special.photos || []).forEach((p, i) => cb(p, `HW_special_${i + 1}.jpg`)); (rep.hw.loadedPhotos || []).forEach((p, i) => cb(p, `HW_truck_${i + 1}.jpg`)); (rep.hw.extraPhotos || []).forEach((p, i) => cb(p, `HW_extra_${i + 1}.jpg`)); }
   (rep.loadQ || []).forEach(q => (q.printPhoto || []).forEach((p, i) => cb(p, `Load${q.load}_install_print_${i + 1}.jpg`)));
 }
-/* APK: POST to the web app link (Capacitor's native HTTP, so no browser limits) */
-async function postCall(action, extra) {
-  let r; try { r = await fetch(ST.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ key: ST.key, action }, extra || {})) }); }
-  catch (e) { throw new Error("No connection"); }
-  let j; try { j = await r.json(); } catch (e) { throw new Error("No connection"); }
-  if (!j.ok) { const e = new Error(j.error || "Error"); e.server = true; throw e; } return j;
+/* app: POST to the Shop Schedule link. e.server = the office answered no, e.pin = this tablet must enter the PIN again, neither = no connection */
+const apiLink = () => { try { return localStorage.getItem("pwc_api") || ""; } catch (e) { return ""; } };
+async function post(fn, args, pin) {
+  let t, tm; const slow = new Promise((_, rej) => { tm = setTimeout(() => rej(new Error("slow")), 120000); });
+  try { t = await Promise.race([fetch(apiLink(), { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ phone: 1, pin: pin || "", fn, args }) }).then(r => r.text()), slow]); }
+  catch (e) { throw new Error("No connection"); } finally { clearTimeout(tm); }
+  let j; try { j = JSON.parse(t); } catch (e) { throw new Error("The office link did not answer"); }
+  if (!j.ok) { const e = new Error(j.error === "Unknown action." ? "QC is not turned on in the Shop Schedule yet (needs version 38)." : j.error || "Error"); e.server = true; e.pin = /^QC sign in/.test(j.error || ""); throw e; }
+  return j.data;
 }
-const call = (fn, ...a) => MODE === "app" ? postCall({ qcJobs: "tJobs", qcReports: "tReports", qcPhoto: "tPhoto", qcSubmit: "tSubmit", qcCheck: "ping" }[fn], ({ qcJobs: () => ({}), qcReports: () => ({ job: a[1] }), qcPhoto: () => ({ id: a[1], name: a[2], data: a[3] }), qcSubmit: () => ({ report: a[1] }), qcCheck: () => ({}) })[fn]()) : gsr(fn, ...a);
+const qcPost = (action, extra) => post("qcCall", [ST.key, action, extra || {}]);
+const call = (fn, ...a) => MODE === "app" ? qcPost({ qcReports: "reports", qcPhoto: "photo", qcSubmit: "submit" }[fn], ({ qcReports: () => ({ job: a[1] }), qcPhoto: () => ({ id: a[1], name: a[2], data: a[3], job: a[4] }), qcSubmit: () => ({ report: a[1] }) })[fn]()) : gsr(fn, ...a);
 async function liveCall(what, arg) {
   const key = ST.key;
+  if (what === "jobs" && MODE === "app") {   /* lists and reports in one answer */
+    const r = await qcPost("jobs", { all: ST.allJobs, jobs: ST.jobs.filter(j => j.other).map(j => j.name).concat(Object.keys(ST.drafts)) });
+    ST.listsT = r.t || 0; ST.hidden = r.hidden || 0; ST.reps = r.reports || {}; saveReps(); return r.jobs || [];
+  }
   if (what === "jobs") { const r = await call("qcJobs", key); ST.listsT = r.t || 0; return r.jobs || []; }
   if (what === "reports") { const r = await call("qcReports", key, arg.job); return r.reports || []; }
   if (what === "send") {
     const list = []; eachPhoto(arg, (p, name) => { p.name = p.name || name.replace(/[\\/:*?"<>|]+/g, "_"); if (p.data && !p.file) list.push(p); });
-    let n = 0; for (const p of list) { const r = await call("qcPhoto", key, arg.id, p.name, p.data); p.file = r.file; p.data = ""; n++; persist(); }
-    /* the two PDFs go up the same way as a photo; a PDF that will not go up never holds the report back (the office PC makes its own QC PDF) */
+    let n = 0; for (const p of list) { const r = await call("qcPhoto", key, arg.id, p.name, p.data, arg.job); p.file = r.file; p.data = ""; n++; persist(); }
+    /* the two PDFs go up the same way as a photo; a PDF the office refuses 3 times no longer holds the report back (the office PC makes its own QC PDF) */
     const D = ST.docs.find(x => x.id === arg.id);
-    if (D) for (const f of D.files) { if (f.file || f.refused) continue; try { const r = await call("qcPhoto", key, arg.id, f.name, "data:application/pdf;base64," + f.b64); f.file = r.file; } catch (e) { if (e.server || (f.tries = (f.tries || 0) + 1) >= 3) f.refused = e.message || "refused"; } await saveDocs(); }
-    const slim = JSON.parse(JSON.stringify(arg)); eachPhoto(slim, p => { delete p.data; }); delete slim.sig;   /* the signature is in the QC report PDF */
+    if (D) {
+      let again = null;
+      for (const f of D.files) { if (f.file || f.refused) continue;
+        try { const r = await call("qcPhoto", key, arg.id, f.name, "data:application/pdf;base64," + f.b64, arg.job); f.file = r.file; }
+        catch (e) { if (!e.server || e.pin) throw e; f.tries = (f.tries || 0) + 1; if (f.tries >= 3) f.refused = e.message; else again = e; }
+        await saveDocs(); }
+      if (again) throw again;
+    }
+    const slim = JSON.parse(JSON.stringify(arg)); eachPhoto(slim, p => { delete p.data; }); for (const k of ["sig", "err", "tries", "nextT"]) delete slim[k];   /* the signature is in the QC report PDF */
     slim.docs = D ? D.files.filter(f => f.file).map(f => ({ kind: f.kind, name: f.name, file: f.file })) : [];
-    await call("qcSubmit", key, slim); return { ok: true, photos: n };
+    await call("qcSubmit", key, slim); arg.slim = slim; return { ok: true, photos: n };
   }
 }
 let SRV = null; async function srv() { if (!SRV) SRV = (await Store.get("demoServer")) || demoServerStart(); if (!SRV.labels) SRV.labels = []; return SRV; }
@@ -284,9 +300,16 @@ const failedIn = rep => (rep.items || []).filter(i => i.pass === false);
 
 /* ---------- tablet state ---------- */
 const ST = { view: "tablet", screen: "jobs", job: null, load: 1, drafts: {}, outbox: [], sentLog: [], jobs: [], reps: {}, manual: {}, recent: [], offline: false, listsT: 0,
-  form: null, pallet: null, queue: null, pick: null, filter: "todo", allLoads: false, search: "", sel: null };
+  form: null, pallet: null, queue: null, pick: null, filter: "todo", allLoads: false, search: "", sel: null, hidden: 0, allJobs: false };
 let saveT = null;
-function persist() { clearTimeout(saveT); saveT = setTimeout(() => Store.set("tablet", { drafts: ST.drafts, outbox: ST.outbox, sentLog: ST.sentLog.slice(-50), jobs: ST.jobs.filter(j => !j.other).length ? ST.jobs : ST.jobs, manual: ST.manual, recent: ST.recent, listsT: ST.listsT }), 250); }
+const SEND = MODE === "app" && /[?&]send=1/.test(location.search);   /* opened unseen by the Shop screens, only to send what is waiting */
+function persist() { clearTimeout(saveT); saveT = setTimeout(saveNow, 250); }
+async function saveNow() {
+  clearTimeout(saveT); await Store.set("waiting", ST.outbox.length);
+  if (!SEND) return Store.set("tablet", { drafts: ST.drafts, outbox: ST.outbox, sentLog: ST.sentLog.slice(-50), jobs: ST.jobs, manual: ST.manual, recent: ST.recent, listsT: ST.listsT, hidden: ST.hidden });
+  const t = (await Store.get("tablet")) || {}; t.outbox = ST.outbox; t.sentLog = ST.sentLog.slice(-50); return Store.set("tablet", t);   /* never touches a report somebody is filling in */
+}
+const saveReps = () => Store.set("reps", ST.reps);   /* so check marks and pallet numbers are right without Wi-Fi too */
 const job = () => ST.jobs.find(j => j.name === ST.job);
 /* ---------- papers made at Send: QC report PDF + checked-off Shipping Check List PDF (qcdocs.js) ----------
    Kept on this tablet (last 8 reports) so they can be printed again, saved to the tablet's Download folder in the app,
@@ -334,7 +357,7 @@ const sortP = arr => arr.sort((a, b) => a.localeCompare(b, undefined, { numeric:
 function nextPalletName(j) { const S = liveStatus(j); const used = Object.keys(S.pallets).map(p => +String(p).replace(/\D/g, "") || 0); return "P-" + String(Math.max(0, ...used) + 1).padStart(2, "0"); }
 function draftPallet(name, load) { const d = draft(); let p = d.pallets.find(x => x.pallet === name); if (!p) { p = { pallet: name, load: load || ST.load, keys: [], photos: [], label: null, loaded: false, loadPhotos: [], loadKeys: [], truck: "" }; d.pallets.push(p); } return p; }
 
-function toast(m, ms) { document.querySelectorAll(".toast").forEach(t => t.remove()); const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2600); }
+function toast(m, ms) { if (SEND) return; document.querySelectorAll(".toast").forEach(t => t.remove()); const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2600); }
 function sheet(html, wire) { const d = document.createElement("div"); d.className = "sheet"; d.innerHTML = `<div class="in" role="dialog">${html}</div>`; document.body.appendChild(d); d.addEventListener("click", e => { if (e.target === d || e.target.hasAttribute("data-close")) d.remove(); }); wire && wire(d); return d; }
 
 /* ---------- photos: shrink to 1600px JPEG, warn if dark or blurry ---------- */
@@ -427,10 +450,12 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 /* ================= SCREENS ================= */
 const TITLES = { jobs: "", job: () => job() ? job().name : "", pallet: () => ST.pallet ? `Pallet ${ST.pallet}` : "", palpick: () => `${ST.pallet} · pick what's on it`, item: () => ST.form ? `${ST.form.pallet ? ST.form.pallet + " · " : ""}${ST.form.num}` : "", pick: "Single check", hw: "Hardware check", sign: "Sign off & send", sent: "Print and save", loadpal: () => `Load ${ST.pallet}` };
+function drawTag() { $("netTag").innerHTML = ST.outbox.length ? `<span class="pill warn">${ST.outbox.length} waiting to send</span>` : ""; }
 function render() {
+  if (SEND) return;
   PHS = {};
   $("tabTablet").classList.toggle("on", ST.view === "tablet"); $("tabOffice").classList.toggle("on", ST.view === "office");
-  $("netTag").innerHTML = ST.outbox.length ? `<span class="pill warn">${ST.outbox.length} waiting to send</span>` : "";
+  drawTag();
   const inTab = ST.view === "tablet" && ST.screen !== "jobs" && ST.screen !== "key";
   $("hdrBack").hidden = !inTab; const tt = TITLES[ST.screen]; $("hdrTitle").textContent = ST.view === "tablet" ? (typeof tt === "function" ? tt() : tt || "") : "";
   const app = $("app");
@@ -440,21 +465,25 @@ function render() {
 }
 function outboxBanner() {
   if (!ST.outbox.length) return "";
-  return `<div class="banner warn"><b>${plural(ST.outbox.length, "report")} waiting to send.</b><span class="grow">Keep this app open and don't clear the browser - it sends by itself when Wi-Fi is back.</span><button class="btn small" id="sendNow">Send now</button></div>`;
+  const bad = ST.outbox.filter(r => r.err), n = plural(ST.outbox.length, "report");
+  if (MODE === "app" && !ST.key) return ST.screen === "key" ? `<div class="banner warn"><b>${n} waiting to send.</b> Enter the PIN and they go out.</div>` : `<div class="banner warn"><b>${n} waiting to send.</b><span class="grow">This tablet needs the PIN again.</span><button class="btn small" id="pinNow">Enter PIN</button></div>`;
+  return `<div class="banner ${bad.length ? "bad" : "warn"}"><b>${n} waiting to send.</b><span class="grow">${bad.length ? bad.map(r => `${esc(r.job)}: the office answered "${esc(r.err)}"`).join("<br>") + "<br>It is saved here and the tablet keeps trying." : "Saved on this tablet. It sends by itself when the Wi-Fi is back, as long as the app is open."}</span><button class="btn small" id="sendNow">Send now</button></div>`;
 }
 const bottomBack = () => `<div class="row" style="margin-top:14px"><button class="btn ghost" data-back>‹ Back</button></div>`;
-function wireCommon(app) { const b = $("sendNow"); if (b) b.onclick = () => flushOutbox(); app.querySelectorAll("[data-back]").forEach(x => x.onclick = back); }
+function wireCommon(app) { const b = $("sendNow"); if (b) b.onclick = () => flushOutbox("tap"); const k = $("pinNow"); if (k) k.onclick = () => go("key"); app.querySelectorAll("[data-back]").forEach(x => x.onclick = back); }
 
-/* 0. Key word (live, first time) */
+/* 0. PIN, once per tablet. The link is the Shop Schedule link this device was set up with. */
 function scrKey(app) {
-  app.innerHTML = `<h1>Set up this tablet</h1><p class="sub">${MODE === "app" ? "Paste the QC link and type the key word once. Ask Martin for both." : "Type the QC key word once. Ask Martin for it."}</p>
-    ${MODE === "app" ? `<label class="f" for="kurl">QC link</label><input type="text" id="kurl" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(ST.url || "")}">` : ""}
-    <label class="f" for="kw">Key word</label><input type="text" id="kw" autocomplete="off" autocapitalize="off">
-    <button class="btn primary big" id="kwGo">Start</button>`;
-  $("kwGo").onclick = async () => { const k = $("kw").value.trim(); if (!k) return; $("kwGo").disabled = true;
-    if (MODE === "app") { const u = $("kurl").value.trim(); if (!/^https:\/\//.test(u)) { $("kwGo").disabled = false; return toast("Paste the QC link (starts with https://)."); } ST.url = u; }
-    try { const old = ST.key; ST.key = k; try { await call("qcCheck", k); } catch (e) { ST.key = old; throw e; } await Store.set("key", k); if (MODE === "app") await Store.set("url", ST.url); await loadLists(); go("jobs"); toast("Tablet ready."); if (MODE === "app") setTimeout(checkAppUpdate, 3000); }
-    catch (e) { $("kwGo").disabled = false; toast(e.server ? "That key word is wrong." : "No connection - check the Wi-Fi.", 4000); } };
+  if (MODE === "app" && !apiLink()) { app.innerHTML = `${outboxBanner()}<h1>Set up this tablet first</h1><p class="sub">Scan the setup QR on the Shop screen. Then come back here and enter the PIN.</p><a class="btn primary big" href="index.html#pwc">Go to setup</a>`; return; }
+  app.innerHTML = `${outboxBanner()}<h1>Enter the PIN</h1><p class="sub">Once on this tablet. Use the Lead PIN from the Shop Schedule.</p>
+    <label class="f" for="kw">PIN</label><input type="password" inputmode="numeric" id="kw" maxlength="8" autocomplete="off" style="max-width:220px;font-size:22px;letter-spacing:.2em">
+    <div class="bad" id="kwErr" role="alert" style="margin-top:8px"></div><button class="btn primary big" id="kwGo">Start QC</button>`;
+  const start = async () => { const pin = $("kw").value.trim(); if (!pin) return; $("kwGo").disabled = true; $("kwErr").textContent = "";
+    try {
+      let dev = await Store.get("dev"); if (!dev) { dev = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join(""); await Store.set("dev", dev); }
+      const r = await post("qcPair", [dev], pin); ST.key = r.token; await Store.set("key", r.token); await loadLists(); go("jobs", true); toast("Tablet ready."); flushOutbox("tap"); setTimeout(checkAppUpdate, 3000);
+    } catch (e) { $("kwGo").disabled = false; $("kw").value = ""; $("kwErr").textContent = e.server ? e.message : e.message + ". Check the Wi-Fi and try again."; } };
+  $("kwGo").onclick = start; $("kw").onkeydown = e => { if (e.key === "Enter") start(); };
 }
 /* 1. Jobs */
 function scrJobs(app) {
@@ -468,15 +497,17 @@ function scrJobs(app) {
     <div class="list" style="margin-top:10px">${list.map(j => { const S = liveStatus(j); const all = itemsOf(j); const done = all.filter(it => itemState(it, S).done).length;
       return `<button class="li" data-job="${esc(j.name)}"><span class="t"><b>${esc(j.name)}</b><span>${S.reports && (ST.reps[j.name] || []).length ? `Last QC ${fmtT(S.lastT)} ${esc(S.lastBy)} · ${done} of ${all.length} done` : j.hasList ? "No QC yet" : "Other job / no list"}${hasDraft(j.name) ? " · <b class='warn'>report started</b>" : ""}</span></span>
         ${j.hasList ? `<span class="pill ok">Packing list ✔</span>` : `<span class="pill warn">⚠ No packing list</span>`}</button>`; }).join("") || `<div class="li mute">No job matches "${esc(ST.search)}".</div>`}</div>
+    ${ST.hidden ? `<div class="sub" style="margin-top:8px">${plural(ST.hidden, "other folder")} on A: not shown, because there is no packing list, delivery date or PWC app job in it. <button class="btn small ghost" id="allJobs">Show all folders</button></div>` : ""}
     <button class="btn" style="margin-top:12px" id="otherJob">+ Other job (not on the list)</button>
     ${ST.docs.length ? `<h2 style="margin-top:20px">Print again</h2><div class="sub">The last reports sent from this tablet.</div><div class="list" style="margin-top:8px">${ST.docs.slice().reverse().map(D => `<button class="li" data-doc="${esc(D.id)}"><span class="mark">🖨</span><span class="t"><b>${esc(D.job)}</b><span>${esc(D.by)} · ${fmtT(D.t)} · ${D.files.length === 2 ? "QC report + Shipping Check List" : "QC report"}</span></span></button>`).join("")}</div>` : ""}
-    ${MODE === "app" ? `<div class="sub" style="margin-top:18px">PWC QC app ${esc((window.PWC_QC_BUILD || {}).version || "")} · <a href="#" id="chgLink">change QC link / key word</a> · <a href="#" id="chkUp">check for update</a></div>` : ""}`;
+    ${MODE === "app" ? `<div class="sub" style="margin-top:18px">PWC QC app ${esc((window.PWC_QC_BUILD || {}).version || "")} · <a href="#" id="chgLink">enter the PIN again</a> · <a href="#" id="chkUp">check for update</a></div>` : ""}`;
   app.querySelectorAll("[data-job]").forEach(b => b.onclick = () => openJob(b.dataset.job));
   app.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => { ST.sent = b.dataset.doc; go("sent"); });
   if ($("chgLink")) $("chgLink").onclick = e => { e.preventDefault(); go("key"); };
   if ($("chkUp")) $("chkUp").onclick = e => { e.preventDefault(); toast("Checking…"); checkAppUpdate(); };
   $("jobQ").oninput = e => { ST.search = e.target.value; const pos = e.target.selectionStart; scrJobs(app); const n = $("jobQ"); n.focus(); n.setSelectionRange(pos, pos); };
-  $("refresh").onclick = async () => { await loadLists(); render(); toast("Lists updated."); };
+  $("refresh").onclick = async () => { const good = await loadLists(); render(); if (good) toast("Lists updated."); };
+  if ($("allJobs")) $("allJobs").onclick = async () => { ST.allJobs = true; await loadLists(); render(); };
   $("otherJob").onclick = () => sheet(`<h2 style="margin-top:0">Other job</h2><p class="sub">For a job that isn't on the list yet. The office fixes the name when it files the report.</p>
     <label class="f" for="ojN">Customer - Project</label><input type="text" id="ojN" placeholder="e.g. Pepper - Elgin Library">
     <div class="row" style="margin-top:14px"><button class="btn primary" id="ojGo">Start QC</button><button class="btn" data-close>Cancel</button></div>`, sh => {
@@ -798,7 +829,7 @@ function scrSign(app) {
     ST.outbox.push(rep); delete ST.drafts[j.name]; persist();
     ST.job = null; ST.sent = D ? D.id : null; ST.screen = D ? "sent" : "jobs"; render();
     if (D) saveDocsToTablet(D).then(ok => { if (ok && ST.screen === "sent") render(); });
-    await flushOutbox(true);
+    await flushOutbox("send");
   };
   wireCommon(app);
 }
@@ -818,17 +849,37 @@ async function checkAppUpdate() {
 }
 /* ---------- sending ---------- */
 let flushing = false;
-async function flushOutbox(fromSend) {
-  if (flushing || !ST.outbox.length) return; flushing = true; let sent = 0, err = "";
-  while (ST.outbox.length) { const r = ST.outbox[0]; try { await API.send(r); ST.outbox.shift(); r.sentOk = true; ST.sentLog.push({ id: r.id, job: r.job, by: r.by, t: r.t, sentT: Date.now() }); sent++; persist(); } catch (e) { err = e.message; break; } }
-  flushing = false;
-  if (sent) { await loadReportsAll(); toast(`✔ Sent ${plural(sent, "report")}.`); }
-  else if (fromSend && err) toast("No Wi-Fi - the report is waiting to send.", 3500);
-  render();
+/* how: "send" / "tap" = a person is waiting for the answer, nothing = the timer. One refused report never holds back the next one. */
+async function flushOutbox(how) {
+  if (flushing || !ST.outbox.length || (MODE === "app" && !ST.key)) return;
+  flushing = true; let sent = 0, err = null; const before = JSON.stringify(ST.outbox.map(r => [r.id, r.err]));
+  const run = async () => {
+    for (const r of ST.outbox.slice()) {
+      if (!how && r.nextT > Date.now()) continue;
+      try {
+        await API.send(r); ST.outbox = ST.outbox.filter(x => x !== r); sent++;
+        ST.sentLog.push({ id: r.id, job: r.job, by: r.by, t: r.t, sentT: Date.now() });
+        if (r.slim) { const L = ST.reps[r.job] = ST.reps[r.job] || []; if (!L.some(x => x.id === r.id)) L.push(r.slim); saveReps(); }
+      } catch (e) {
+        err = e; if (e.pin) { ST.key = ""; await Store.set("key", ""); break; } if (!e.server) break;
+        r.err = e.message; r.tries = (r.tries || 0) + 1; r.nextT = Date.now() + Math.min(30, 2 ** (r.tries - 1)) * 60000;
+      }
+      await saveNow();
+    }
+  };
+  try { if (navigator.locks) await navigator.locks.request("pwc-qc-send", { ifAvailable: true }, l => l ? run() : null); else await run(); }
+  finally { flushing = false; await saveNow(); }
+  if (sent) { if (MODE === "demo") await loadReportsAll(); toast(`✔ Sent ${plural(sent, "report")}.`); }
+  else if (how && err) toast(err.pin ? "This tablet needs the PIN again. The report is saved." : err.server ? `The office refused the report: ${err.message}. It is saved here.` : `${err.message}. The report is saved and waiting to send.`, 5000);
+  /* the timer must not redraw a screen somebody is typing or signing on */
+  const changed = before !== JSON.stringify(ST.outbox.map(r => [r.id, r.err])) || (err && err.pin);
+  if (how || (changed && (ST.screen === "jobs" || ST.screen === "sent"))) render(); else drawTag();
 }
-setInterval(() => { if (ST.outbox.length) flushOutbox(); }, 15000);
-window.addEventListener("online", () => flushOutbox());
-async function loadLists() { try { ST.jobs = (await API.jobs()).concat(ST.jobs.filter(j => j.other)); await loadReportsAll(); persist(); } catch (e) { if (e.server && /key/i.test(e.message)) { ST.key = ""; await Store.set("key", ""); ST.screen = "key"; } else toast("Couldn't get the job lists (no Wi-Fi?). Using the last lists on this tablet.", 4000); } }
+if (!SEND) { setInterval(() => { if (ST.outbox.length) flushOutbox(); }, 15000); window.addEventListener("online", () => flushOutbox()); }
+async function loadLists() {
+  try { const js = await API.jobs(); ST.jobs = js.concat(ST.jobs.filter(j => !js.some(x => x.name === j.name) && (j.other || hasDraft(j.name)))); if (MODE !== "app") await loadReportsAll(); persist(); return true; }
+  catch (e) { if (e.pin) { ST.key = ""; await Store.set("key", ""); ST.screen = "key"; } else toast(e.server ? e.message : "Couldn't get the job lists (no Wi-Fi?). Using the last lists on this tablet.", 4000); return false; }
+}
 async function loadReportsAll() { for (const j of ST.jobs) { if (MODE !== "demo" && !j.hasList && !ST.drafts[j.name] && !(ST.reps[j.name] || []).length && j !== job()) continue; try { ST.reps[j.name] = await API.reports(j.name); } catch (e) {} } }
 
 /* ================= OFFICE (test) - what the PWC app on the office PC will do ================= */
@@ -894,10 +945,15 @@ $("tabOffice").onclick = () => { ST.view = "office"; render(); };
 $("hdrBack").onclick = back;
 (async () => {
   await Store.open();
-  try { const t = await Store.get("tablet"); if (t) Object.assign(ST, { drafts: t.drafts || {}, outbox: t.outbox || [], sentLog: t.sentLog || [], jobs: t.jobs || [], manual: t.manual || {}, recent: t.recent || [], listsT: t.listsT || 0 }); } catch (e) {}
+  try { const t = await Store.get("tablet"); if (t) Object.assign(ST, { drafts: t.drafts || {}, outbox: t.outbox || [], sentLog: t.sentLog || [], jobs: t.jobs || [], manual: t.manual || {}, recent: t.recent || [], listsT: t.listsT || 0, hidden: t.hidden || 0 }); } catch (e) {}
   try { ST.docs = (await Store.get("docs")) || []; } catch (e) {}
   $("modeTag").textContent = MODE === "demo" ? "test mode" : "";
-  if (MODE !== "demo") { $("viewTabs").hidden = true; ST.key = (await Store.get("key")) || ""; ST.url = (await Store.get("url")) || ""; if (MODE === "app") { try { const su = JSON.parse(localStorage.getItem("pwc_qc_setup") || "null"); /* links from the setup code or setup QR; a newer setup replaces the old links once */ if (su && su.url && su.key && ((!ST.key || !ST.url) || (su.t && String(su.t) !== localStorage.getItem("pwc_qc_setup_used")))) { ST.url = su.url; ST.key = su.key; await Store.set("url", su.url); await Store.set("key", su.key); localStorage.setItem("pwc_qc_setup_used", String(su.t || "")); } } catch (e) {} } if (!ST.key || (MODE === "app" && !ST.url)) { ST.screen = "key"; render(); return; } }
+  if (MODE !== "demo") {
+    $("viewTabs").hidden = true; ST.key = (await Store.get("key")) || "";
+    if (MODE === "app") { ST.reps = (await Store.get("reps")) || {}; if (!/^[a-z0-9]{8,40}\.[\w-]{40,}$/i.test(ST.key)) ST.key = ""; }   /* an old key word is not a sign in */
+    if (SEND) { await flushOutbox(); parent.postMessage({ pwcqc: ST.outbox.length }, location.origin); return; }
+    if (!ST.key || (MODE === "app" && !apiLink())) { ST.screen = "key"; render(); return; }
+  }
   if (MODE === "app") setTimeout(checkAppUpdate, 4000);
   try { history.replaceState({ qc: 0 }, ""); } catch (e) {}
   await loadLists(); render(); if (ST.outbox.length) flushOutbox();
