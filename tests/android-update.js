@@ -31,7 +31,10 @@ async function js(code) {
   }
 }
 // like a person: leave the app first, then it is closed (Android writes the small stored settings to disk a few seconds later)
-const stop = async () => { adb('shell', 'input', 'keyevent', 'HOME'); await sleep(12000); adb('shell', 'am', 'force-stop', PKG); }, start = async () => { adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity'); await sleep(6000); };
+const stop = async () => { adb('shell', 'input', 'keyevent', 'HOME'); await sleep(12000); adb('shell', 'am', 'force-stop', PKG); }, pid = () => { try { return adb('shell', 'pidof', PKG).trim(); } catch (e) { return ''; } },
+  // a start right after a close can get lost on a busy emulator: start once more. A crash is caught by crashes().
+  start = async () => { await sleep(2000); for (let i = 0; i < 2; i++) { console.log(adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity').trim()); await sleep(6000); if (pid()) return; console.log('not running yet, starting again'); } };
+const crashes = () => adb('logcat', '-b', 'crash', '-d').split('\n').filter(l => l.includes(PKG));
 const ver = () => js('(window.PWC_QC_BUILD||{}).version'), look = () => js('Capacitor.Plugins.PwcUpdate.check()');
 const state = () => adb('shell', 'run-as', PKG, 'cat', 'shared_prefs/PwcUpdate.xml');
 const DB = 'new Promise(function(ok,no){var r=indexedDB.open("upd_test",1);r.onupgradeneeded=function(){r.result.createObjectStore("s")};r.onerror=no;r.onsuccess=function(){';
@@ -68,6 +71,7 @@ const DB = 'new Promise(function(ok,no){var r=indexedDB.open("upd_test",1);r.onu
   await js('Capacitor.Plugins.PwcUpdate.apply().then(function(){return 1})').catch(() => {});
   await sleep(8000); check('and open without a restart', await ver() === '9.9.4', await ver());
   check('stored setup still there', await js('localStorage.getItem("upd_test")') === 'kept');
+  check('the app never crashed', !crashes().length, crashes().slice(0, 5));
   fs.writeFileSync(path.join(ROOT, 'shots', '10-after-update.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 }));
   console.log(bad ? bad + ' FAILED' : 'Update test OK', hits + ' web requests'); process.exit(bad ? 1 : 0);
-})().catch(e => { console.error(e); try { console.log(adb('logcat', '-d', '-t', '150')); } catch (x) { /* ignore */ } process.exit(1); });
+})().catch(e => { console.error(e); try { console.log(adb('logcat', '-b', 'crash', '-d')); console.log(adb('logcat', '-d').split('\n').filter(l => l.includes(PKG) || /AndroidRuntime|lowmemory/.test(l)).slice(-80).join('\n')); } catch (x) { /* ignore */ } process.exit(1); });
